@@ -66,7 +66,7 @@ addEventListener('resize', resize);
 const game = { mode: 'title', paused: false, level: 1, target: 7, user: 0, tv: 0 };
 let match, speed = 1, clock = 0, evening = 0, lampClock = null, hold = 0, dead = 0, stop = 0, shotAt = null, postcard = { n: 0, t: 0 }, replay = null, puff = 9, taught = {}, pressed = 0;
 const faces = Array.from({ length: 8 }, (_, i) => ({ lids: 1, gx: 0, gy: 0, mood: 0, blink: 1 + i * 0.7, goal: 0 }));
-const film8 = []; // the last seconds, for replays
+const film8 = [], spare = []; // the last seconds, for replays, and frames to use again
 let moments = [];
 let age = 0, queue = [];
 const after = (s, fn) => queue.push({ t: age + s, fn }); // runs with the picture, also while the match is paused
@@ -75,7 +75,7 @@ function begin({ user, level = game.level, target = game.target, seed = (Math.ra
   match = new Match(rig, { seed, target, user, levels: [user === null ? level : 1, level] });
   match.on(hear);
   Object.assign(game, { user });
-  film8.length = 0; moments = []; replay = null; hold = dead = stop = 0; shotAt = null; lampClock = null; taught = {};
+  spare.push(...film8); film8.length = 0; moments = []; replay = null; hold = dead = stop = 0; shotAt = null; lampClock = null; taught = {};
   world.evening.lamps.fill(0);
   evening = user === null && game.mode === 'title' ? 0.3 : 0;
   tails.fresh = true;
@@ -214,7 +214,7 @@ function show(dt) {
   const b = film8[Math.max(i, 1)], a = film8[Math.max(i, 1) - 1], u = clamp((r.t - a.t) / Math.max(b.t - a.t, 1e-4), 0, 1), d = actors.crew.data;
   for (let k = 0; k < d.length; k++) d[k] = a.bones[k] + (b.bones[k] - a.bones[k]) * u;
   match.players.forEach((p, k) => actors.dress(k, p, a.faces[k]));
-  a.balls.forEach((q, k) => { const w = b.balls[k], far = Math.hypot(q[0] - w[0], q[1] - w[1], q[2] - w[2]) > 1.5; actors.ball(k, far ? w : mix(q.slice(0, 3), w.slice(0, 3), u), (u < 0.5 ? q : w).slice(3)); });
+  a.balls.forEach((q, k) => { const w = b.balls[k], far = Math.hypot(q[0] - w[0], q[1] - w[1], q[2] - w[2]) > 1.5; const n = u < 0.5 ? q : w; actors.ball(k, far ? w : mix(q.slice(0, 3), w.slice(0, 3), u), n.slice(3, 7), [n[7], n[8], n[9], q[10] + (w[10] - q[10]) * u]); });
   for (const m of moments) if (m.t > from && m.t <= r.t) {
     const x = clamp((m.e.at?.[1] ?? 0) * -0.2, -0.8, 0.8);
     if (m.type === 'touch') { sound.hit(m.e.kind, clamp(m.e.speed / 15, 0.2, 1), x); if (m.e.kind !== 'set') film.shake(0.5); }
@@ -228,12 +228,12 @@ function show(dt) {
   if (r.t >= c.to || r.t >= film8[film8.length - 1].t - 0.01) { if (r.n < r.cuts.length - 1) { r.n++; r.t = r.cuts[r.n].from; r.fresh = true; tails.fresh = true; } else cut(); }
   return dt * s;
 }
-function record() {
+function record(close) {
   const last = film8[film8.length - 1];
-  if (last && match.t - last.t < 1 / 75) return;
-  const f = film8.length > 420 ? film8.shift() : { bones: new Float32Array(actors.crew.data.length) };
+  if (last && match.t - last.t < (close ? 1 / 300 : 1 / 75)) return;
+  const f = film8.length > 60 && film8[0].t < match.t - 7.5 ? film8.shift() : spare.pop() ?? { bones: new Float32Array(actors.crew.data.length) };
   f.t = match.t; f.bones.set(actors.crew.data); f.current = match.current;
-  f.balls = match.balls.map((b) => [...b.p, ...b.q]); f.faces = faces.map((q) => ({ ...q }));
+  f.balls = match.balls.map((b) => [...b.p, ...b.q, ...b.flat]); f.faces = faces.map((q) => ({ ...q }));
   film8.push(f);
   while (moments.length && moments[0].t < match.t - 8) moments.shift();
 }
@@ -395,11 +395,18 @@ function frame(real) {
   else {
     if (game.mode === 'play' && game.user !== null) point();
     sim = dt * pace(dt);
-    match.advance(sim);
+    // Around a touch the match is filmed at 240 frames a second: a replay shows the ball sink into the arms.
+    const close = game.mode !== 'title' && (match.pending && Math.abs(match.pending.t - match.t) < 0.06 || match.t - (match.shot?.t ?? -9) < 0.06);
+    for (let left = sim; left > 1e-6;) {
+      const step = close && left > 1 / 200 ? 1 / 240 : left;
+      match.advance(step);
+      left -= step;
+      if (left > 1e-6) { match.players.forEach((p, i) => actors.crew.write(i, p.body.pose)); record(close); }
+    }
     look(dt, sim);
     match.players.forEach((p, i) => actors.robot(i, p.body.pose, p, faces[i]));
-    match.balls.forEach((b, i) => actors.ball(i, b.p, b.q));
-    if (game.mode !== 'title') record();
+    match.balls.forEach((b, i) => actors.ball(i, b.p, b.q, b.flat));
+    if (game.mode !== 'title') record(close);
     streak.update(match.ball.p, match.t, world.camera.position);
     if (game.mode === 'title' && clock - postcard.t > 11) { if (match.phase === 'over') begin({ user: null, level: 1, target: 25 }); postcard = { n: postcard.n + 1, t: clock }; film.aim(shotNow(), 0, Infinity); }
     film.aim(shotNow(), dt, game.mode === 'title' ? Infinity : match.cue?.kind === 'spike' ? 6.2 : 4.2);

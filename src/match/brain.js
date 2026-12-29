@@ -75,6 +75,11 @@ export class Brain {
 }
 
 /** Time a robot needs to get from where it is to a spot, moving as it is now. */
+/** Time to turn on the spot until the body faces that way. */
+export function turning(body, face) {
+  const a = Math.abs(Math.atan2(Math.sin(face - body.yaw), Math.cos(face - body.yaw)));
+  return a < 0.3 ? 0 : 0.1 + a / 6.2;
+}
 export function travel(body, x, y) {
   const dx = x - body.x - body.vx * 0.18, dy = y - body.y - body.vy * 0.18, d = Math.hypot(dx, dy);
   if (d < 0.06) return 0;

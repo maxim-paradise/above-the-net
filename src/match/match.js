@@ -2,10 +2,12 @@
 // solved to arrive on the pulse, the robots are told when and where to meet it, and only the quality of
 // the touch (the timing of a person, or the dice of the computer) decides how close to the plan it goes.
 import { Ball, Flight, netCrossing, shoot } from './ball.js';
-import { Brain, FORMATION, HIT, LEVELS, travel } from './brain.js';
+import { Brain, FORMATION, HIT, LEVELS, travel, turning } from './brain.js';
 import { BEAT, FACE, HALF, NET, R, WIDE, inside, own, random, sideOf } from './court.js';
+import { crowd } from './crowd.js';
+import { bump } from '../motion/shape.js';
 import { Player, TOSS } from '../motion/skills.js';
-import { L_HAND, R_HAND } from '../rig.js';
+import { L_FOREARM, L_HAND, R_FOREARM, R_HAND } from '../rig.js';
 
 const clamp = (x, a, b) => (x < a ? a : x > b ? b : x);
 const lerp = (a, b, u) => a + (b - a) * u;
@@ -14,11 +16,15 @@ const DWELL = { serve: 0.008, spike: 0.008, tip: 0.02, set: 0.045, pass: 0.02, d
 // Flights are solved to these heights. Hands give way, so the ball turns round a little earlier than that:
 // a quarter of the dwell times the change of velocity (see Ball.at).
 export const PASS_Z = 0.64, DIVE_Z = 0.36, SET_Z = 1.35, JUMP_SET_Z = 1.6, HIT_Z = 1.87;
+const LOW_Z = 0.44; // the deepest crouch that still brings the arms under a ball
+const HANDS_Z = 1.02; // above this a ball is stopped with the palms, below it with the forearms
 const turn = (kind, at, vin, vout) => at.map((k, i) => k + (DWELL[kind] / 4) * (vout[i] - (vin[i] ?? 0)));
 const NUMBERS = [[1, 7, 10, 3], [2, 5, 9, 11]];
 /** Seconds of real time around the perfect moment. */
 export const WINDOWS = [['perfect', 0.05, 1], ['great', 0.1, 0.86], ['good', 0.17, 0.72]];
 export const EARLIEST = 0.42;
+const MASS = 0.26; // of the ball, in kg
+const SHOULDER = 0.56; // between two robots that block together
 
 export class Match {
   constructor(rig, { seed = 1, target = 7, user = 0, levels = [1, 1] } = {}) {
@@ -87,7 +93,45 @@ export class Match {
     }));
     const p = this.ball.p, g = this.gaze;
     g.x = p[0]; g.y = p[1]; g.z = p[2];
+    crowd(this, now);
     for (const q of this.players) q.body.update(now, h, g);
+    this.collide(now);
+  }
+  /** Balls bounce off robots: the ones that lie about, and the live one when somebody stands in its way. */
+  collide(now) {
+    for (const ball of this.balls) {
+      const live = ball === this.ball && ball.mode === 'flight';
+      if (ball.mode === 'held' || (live && this.phase !== 'rally') || (ball.mode === 'loose' && Math.hypot(...ball.v) < 0.05)) continue;
+      for (const m of this.players) {
+        // Whoever has just played the ball or is about to is touching it on purpose.
+        if (live && ((m === this.shot.player && now - this.shot.t < 0.4) || (m === this.pending?.player && this.pending.t - now < 0.3) || now - this.shot.t < 0.05)) continue;
+        const hit = bump(m.body, ball.p, R);
+        if (!hit || hit.depth < (live ? 0.02 : 0)) continue;
+        const { n, link, depth } = hit, lying = !live && ball.p[2] < R + 0.03 && Math.hypot(n[0], n[1]) > 1e-3;
+        if (lying) { const l = Math.hypot(n[0], n[1]); n[0] /= l; n[1] /= l; n[2] = 0; } // a foot pushes a ball away, it does not dig it up
+        const v = live ? ball.flight.velocity(now) : ball.v, b = m.body, rel = (v[0] - b.vx) * n[0] + (v[1] - b.vy) * n[1] + v[2] * n[2];
+        if (rel > -0.05) continue;
+        const dv = n.map((k) => -1.45 * rel * k);
+        if (rel < -0.8) b.knock(link, ball.p, dv.map((k) => -k * MASS));
+        if (live) { this.struck(m, now, v.map((k, i) => k + dv[i]), -rel); return; }
+        for (let i = 0; i < 3; i++) { ball.p[i] += n[i] * depth; ball.v[i] += dv[i]; }
+        ball.p[2] = Math.max(ball.p[2], R);
+        ball.squeeze(now, dv, 0.012);
+        if (rel < -0.6) this.emit('bounce', { at: [...ball.p], speed: -rel, wall: true, ball: this.balls.indexOf(ball), live: false });
+      }
+    }
+  }
+  /** The live ball hits somebody who did not mean to play it. It counts as a touch, and it can still be saved. */
+  struck(m, now, v, speed) {
+    const { ball, shot: from } = this, at = [...ball.at(now)], own = from.team === m.team, wall = !own && m.task?.kind === 'block'; // a block does not use up a touch
+    const touches = wall ? 0 : (own ? this.touches : from.net && from.net.t <= now ? 0 : this.touches) + 1;
+    this.cue = null;
+    this.done = null;
+    if (touches > 3) { ball.release(now); ball.v = v; this.point(1 - m.team, 'error', at); return; }
+    const flight = new Flight(now, at, v, ball.flight.w.map((k) => k * 0.4));
+    ball.launch(flight, 0);
+    this.touches = this.made = touches;
+    this.launched({ kind: 'body', style: 'body', player: m, team: m.team, t: now, at, flight, quality: 0.2, speed, from: from.kind === 'body' ? from.from : from, next: touches < 3 ? this.chase(m.team, flight, m) : null });
   }
 
   // -------------------------------------------------------------- between rallies
@@ -225,6 +269,7 @@ export class Match {
     if (!again) this.later(Math.max(shot.t, this.t), () => {
       const v = Math.hypot(...flight.v0);
       this.credit(shot);
+      if (['pass', 'dive', 'set', 'over'].includes(shot.kind) && this.ball.last) this.recoil(shot.player.body, shot.at, this.ball.last.velocity(shot.t), flight.v0);
       this.emit('touch', { kind: shot.kind, style: shot.style, player: shot.player, team, at: this.ball.at(this.t), speed: v, quality: shot.quality, v: [...flight.v0] });
     }, 'touch');
     const net = netCrossing(flight), land = flight.falls(R, this.t);
@@ -255,6 +300,11 @@ export class Match {
     if (shot.next) this.assign(shot.next);
     else if (!shot.net || net.z >= NET + R * 0.55) this.receive(shot);
     this.tactics(shot);
+  }
+  /** The ball pushes back: its change of momentum goes into the arms, half into each. */
+  recoil(body, at, vin, vout) {
+    const J = vin.map((v, i) => (v - vout[i]) * MASS * 0.5);
+    for (const link of ['set', 'fend'].includes(body.act?.name) ? [L_HAND, R_HAND] : [L_FOREARM, R_FOREARM]) body.knock(link, at, J);
   }
   credit({ kind, player }) {
     if (kind === 'set') player.stats.sets++;
@@ -379,7 +429,7 @@ export class Match {
       for (const m of this.team(team)) {
         if (m === by) continue;
         const a = Math.atan2(at[1] - m.body.y, at[0] - m.body.x), gap = z === DIVE_Z ? 1.25 : 0.42;
-        const spare = t - Math.max(this.t + 0.08, m.free) - travel(m.body, at[0] - Math.cos(a) * gap, at[1] - Math.sin(a) * gap);
+        const spare = t - Math.max(this.t + 0.08, m.free) - Math.max(travel(m.body, at[0] - Math.cos(a) * gap, at[1] - Math.sin(a) * gap), turning(m.body, a));
         if (spare > 0 && (!best || spare > best.spare)) best = { m, t, at, spare, dive: z === DIVE_Z, a };
       }
       if (best) break;
@@ -473,34 +523,38 @@ export class Match {
   }
 
   // -------------------------------------------------------------- defence
-  /** The ball is coming over the net: who digs it, standing or flying? */
+  /** The ball is coming over the net: who digs it, standing, flying or with the arms thrown up at the last moment? */
   receive(shot) {
     const team = 1 - shot.team, { flight } = shot, brain = this.brains[team], person = team === this.user;
+    if (!shot.net && sideOf(shot.land[0]) === shot.team) { this.despair(shot.team, shot); return; } // it stays over there
     const out = !inside(shot.land[0], shot.land[1]);
     if (out && brain.leaves(shot.land[0], shot.land[1])) { this.emit('leave', { team }); return; }
-    const reads = shot.kind === 'spike' ? 0.13 - brain.level.read * 0.6 : 0.1, from = this.t + (person ? 0.05 : Math.max(0, reads));
-    const [, , speed] = [0, 0, Math.hypot(...flight.v0)];
+    const reads = shot.kind === 'spike' ? 0.13 - brain.level.read * 0.6 : 0.1, from = this.t + (person ? 0.05 : Math.max(0, reads)), speed = Math.hypot(...flight.v0);
     let best = null;
-    for (const z of [PASS_Z, DIVE_Z]) {
-      const t = flight.falls(z, Math.max(this.t, shot.net?.t ?? this.t));
-      if (t === null) continue;
+    const look = (z, how) => {
+      const t = flight.falls(z, Math.max(this.t, shot.net?.t ?? this.t)), dive = how === 'dive';
+      if (t === null) return;
       const at = flight.at(t), v = flight.velocity(t);
-      if (sideOf(at[0]) !== team || Math.abs(at[0]) < 0.34) continue;
+      if (sideOf(at[0]) !== team || Math.abs(at[0]) < 0.34) return;
       for (const m of this.team(team)) {
-        const dive = z === DIVE_Z, a = Math.atan2(at[1] - m.body.y, at[0] - m.body.x), d = Math.hypot(at[0] - m.body.x, at[1] - m.body.y);
-        const face = dive && d > 0.7 ? a : this.passFace(team, v, at), gap = dive ? 0.78 : 0.42;
+        const a = Math.atan2(at[1] - m.body.y, at[0] - m.body.x), d = Math.hypot(at[0] - m.body.x, at[1] - m.body.y);
+        if (dive && d < 0.75) continue; // right in front of the feet: nothing to fly for
+        const face = dive ? a : this.passFace(team, v, at), gap = dive ? 0.78 : z > HANDS_Z ? 0.3 : 0.42;
         const x = at[0] - Math.cos(face) * gap, y = at[1] - Math.sin(face) * gap, start = Math.max(from, m.free);
-        const spare = dive ? t - start - Math.max(0.24, Math.hypot(x - m.body.x, y - m.body.y) / 3.5 + 0.03) : t - start - travel(m.body, x, y) * 0.86;
-        if (spare > 0 && (!best || spare > best.spare)) best = { m, t, at, v, spare, dive, face, d };
+        const spare = t - start - (dive ? Math.max(0.24, Math.hypot(x - m.body.x, y - m.body.y) / 3.5 + 0.03, turning(m.body, face)) : how === 'pass' ? travel(m.body, x, y) * 0.86 : how === 'low' ? Math.max(0.22, travel(m.body, x, y) * 0.86) : Math.max(0.17, travel(m.body, x, y) * 0.86, turning(m.body, face)));
+        if (spare > 0 && (!best || spare > best.spare)) best = { m, t, at, v, spare, dive, face, d, how };
       }
-      if (best) break;
-    }
+    };
+    look(PASS_Z, 'pass');
+    if (!best) look(LOW_Z, 'low');
+    if (!best) look(DIVE_Z, 'dive');
+    if (!best) for (const z of [0.8, 0.95, 1.1, 1.25, 1.4]) look(z, 'reflex'); // too late to get under it, but it comes right at somebody
     if (!best) { this.despair(team, shot); return; }
-    const { m, t, at, v, spare, dive, face, d } = best;
+    const { m, t, at, v, spare, dive, face, d, how } = best;
     // Fast balls, long runs and late starts are harder to control.
-    const hard = clamp((speed - 9) * 0.035, 0, 0.22) + (dive ? 0.16 : clamp(d - 0.7, 0, 1.2) * 0.12) + clamp(0.08 - spare, 0, 0.08) * 1.5;
+    const hard = clamp((speed - 9) * 0.035, 0, 0.22) + (dive ? 0.16 : how === 'reflex' ? 0.34 : how === 'low' ? 0.1 : clamp(d - 0.7, 0, 1.2) * 0.12) + clamp(0.08 - spare, 0, 0.08) * 1.5;
     this.assign({
-      kind: dive ? 'dive' : 'pass', player: m, t, at, more: { hard, v },
+      kind: dive ? 'dive' : 'pass', player: m, t, at, more: { hard, v, how },
       order: (task) => {
         const go = () => { if (m.task === task) this.meet(m, t, at, dive, face, v); };
         if (from > this.t + 1e-6) this.later(from, () => this.ground(m, go), 'ball'); else this.ground(m, go);
@@ -514,20 +568,31 @@ export class Match {
   }
   meet(m, t, at, dive, face, v) {
     const ball = (k) => this.ball.at(k), [tx, ty] = own(m.team, 0.7, 0), T = 2 * BEAT;
-    const out = [(tx - at[0]) / T, (ty - at[1]) / T, (SET_Z - at[2]) / T + 4.905 * T], n = out.map((k, i) => k - (v[i] ?? 0) * 0.55), l = Math.hypot(...n);
+    const out = [(tx - at[0]) / T, (ty - at[1]) / T, (SET_Z - at[2]) / T + 4.905 * T], n = out.map((k, i) => k - (v[i] ?? 0)), l = Math.hypot(...n); // the push goes along the normal
     const unit = n.map((k) => k / l), touch = turn('pass', at, v, out);
     if (m.task) m.task.touch = touch;
-    if (dive) { m.body.dive({ t, at: touch, n: unit, face, ball }); m.free = t + 1.45; m.down = t + 1.2; } else m.body.pass({ t, at: touch, n: unit, face, ball });
+    if (dive) { m.body.dive({ t, at: touch, n: unit, face, ball }); m.free = t + 1.45; m.down = t + 1.2; }
+    else if (at[2] > HANDS_Z) m.body.fend({ t, at: touch, n: unit, face });
+    else m.body.pass({ t, at: touch, n: unit, face, ball, v });
   }
   /** Nobody can make it. The closest one tries anyway. */
   despair(team, shot) {
+    // It flies right at somebody, faster than arms can move: they come up all the same, and the ball hits what it hits.
+    for (const m of this.team(team)) for (let t = this.t + 0.08; m !== shot.player && m.free <= this.t && t < shot.landing; t += 0.02) {
+      const at = shot.flight.at(t);
+      if (at[2] > 1.4 || Math.hypot(at[0] - m.body.x, at[1] - m.body.y) > 0.36) continue;
+      const v = shot.flight.velocity(t);
+      this.occupy(m, 'try', t, t + 0.35);
+      this.meet(m, Math.max(t, this.t + 0.16), at, false, this.passFace(team, v, at), v);
+      return;
+    }
     const t = shot.flight.falls(DIVE_Z, this.t);
     if (t === null || shot.kind === 'serve' && this.rng() < 0.4) return;
     const at = shot.flight.at(t);
     let best = null, near = 2.6;
     for (const m of this.team(team)) {
       const d = Math.hypot(m.body.x - at[0], m.body.y - at[1]);
-      if (m.free < this.t && d < near && d > 0.8) { near = d; best = m; }
+      if (m !== shot.player && m.free < this.t && d < near && d > 0.8) { near = d; best = m; }
     }
     if (!best) return;
     const a = Math.atan2(at[1] - best.body.y, at[0] - best.body.x), reach = Math.min(near, 1.5), q = [best.body.x + Math.cos(a) * reach, best.body.y + Math.sin(a) * reach, 0.3];
@@ -551,7 +616,7 @@ export class Match {
         const a = m.body.pose.point(link, -0.12, 0, 0), b = m.body.pose.point(link, 0.17, 0, 0);
         const dy = b[1] - a[1], dz = b[2] - a[2], u = clamp(((p[1] - a[1]) * dy + (p[2] - a[2]) * dz) / (dy * dy + dz * dz + 1e-9), 0, 1);
         const oy = p[1] - (a[1] + dy * u), oz = p[2] - (a[2] + dz * u), d = Math.hypot(oy, oz);
-        if (d < R + 0.05 && (!hit || d < hit.d)) hit = { m, d, oy, oz, tip: u > 0.98 };
+        if (d < R + 0.05 && (!hit || d < hit.d)) hit = { m, d, oy, oz, link };
       }
     }
     if (!hit) return;
@@ -571,6 +636,7 @@ export class Match {
       flight = shoot(this.t, p, [x, y, PASS_Z], end - this.t, [0, dir * 9, 0]);
     }
     this.ball.launch(flight, 0);
+    m.body.knock(hit.link, p, v.map((k, i) => (k - flight.v0[i]) * MASS));
     this.touches = this.made = 0;
     if (kind === 'stuff') m.task.stuff = true;
     this.emit('touch', { kind: 'block', style: kind, player: m, team: m.team, at: [...p], speed: Math.hypot(...v), quality: 1 - k, v: [...flight.v0] });
@@ -641,20 +707,22 @@ export class Match {
     const slow = person ? 0.08 : 0.24 - brain.level.read, crew = [];
     const inward = -Math.sign(ay || 1);
     front.slice(0, 2).forEach((p, i) => {
-      const y = clamp(ay + inward * (0.1 + i * 0.44) + (person ? 0 : rng.gauss() * (0.24 - brain.level.block * 0.2)), -2.3, 2.3);
+      // The second one closes the block from the side it stands on, shoulder to shoulder with the first.
+      const side = i && crew.length ? Math.sign(p.body.y - crew[0].p.body.y) || inward : 0;
+      const y = side ? crew[0].y + side * SHOULDER : clamp(ay + inward * 0.1 + (person ? 0 : rng.gauss() * (0.24 - brain.level.block * 0.2)), -2.3, 2.3);
       if (i && (rng() > 0.35 + brain.level.block * 0.6 || deep)) return;
       if (this.t + slow + travel(p.body, p.body.x, y) * 0.9 > hit.t - 0.12) return;
-      crew.push({ p, y });
+      crew.push({ p, y, side });
     });
     const flight = deep ? 0.16 : 0.07, t = hit.t + flight; // the ball reaches the net a little after the hit
-    crew.forEach(({ p, y }, i) => {
+    crew.forEach(({ p, y, side }, i) => {
       const task = this.occupy(p, 'block', t, t + 0.55, { y, at: [ax, ay, HIT_Z] });
       const [bx] = own(team, 0.42, 0), [hands] = own(team, 0.03, 0);
       p.body.guardGoal = 1; p.body.crouchGoal = 0.2;
       this.later(this.t + slow, () => { if (p.task === task) p.body.move(bx, y, { t: hit.t - 0.3, face: FACE[team] }); }, 'ball');
       const jump = () => {
         if (p.task !== task) return;
-        const c = task.cue, y1 = c?.aim ? clamp(clamp(c.aim.y, -2.4, 2.4) + (i ? inward * 0.44 : 0), p.body.y - 0.5, p.body.y + 0.5) : task.y;
+        const c = task.cue, y1 = c?.aim ? clamp(clamp(c.aim.y, -2.4, 2.4) + side * SHOULDER, p.body.y - 0.5, p.body.y + 0.5) : task.y;
         const off = person && c?.grade === 'early' ? -0.13 : person && !c?.grade ? 0.04 : 0;
         const o = p.body.block({ t: t + off, x: hands, y: y1, face: FACE[team], reach: 1.86 });
         task.y = p.body.goal.y; p.free = o.land + 0.25;
@@ -701,6 +769,10 @@ export class Match {
       if (s.kind === 'serve') { p.stats.aces++; how = 'ace'; }
       else if (s.kind === 'block') { p.stats.blocks++; how = 'block'; }
       else { p.stats.kills++; how = s.style === 'tip' ? 'tip' : s.kind === 'spike' ? 'kill' : 'point'; }
+    } else if (s.kind === 'body' && s.from.team === winner) { // off somebody's body: the point belongs to whoever hit it there
+      const [stat, name] = { serve: ['aces', 'ace'], block: ['blocks', 'block'], spike: ['kills', 'kill'] }[s.from.kind] ?? ['kills', 'point'];
+      s.from.player.stats[stat]++;
+      how = name;
     } else if (s.kind === 'block' && s.style === 'tool') {
       how = 'tool';
       const h = this.done?.task.player;
@@ -709,7 +781,7 @@ export class Match {
     this.score[winner]++;
     this.best = Math.max(this.best, this.rally);
     const [a, b] = this.score, over = Math.max(a, b) >= this.target && Math.abs(a - b) >= 2, side = winner !== this.server;
-    const hero = kill ? p : s.style === 'tool' ? this.done?.task.player : null;
+    const hero = kill ? p : s.kind === 'body' && s.from.team === winner ? s.from.player : s.style === 'tool' ? this.done?.task.player : null;
     this.history.push({ winner, how, rally: this.rally, hero: hero?.id ?? null });
     this.emit('point', { winner, how, at, player: hero ?? p, hero, rally: this.rally, score: [...this.score], over, sideOut: side });
     this.later(this.t + 0.35, () => this.feel(winner, over));

@@ -103,6 +103,18 @@ export class Ball {
     this.dwell = 0;
     this.nudge = null;
     this.bounces = 0;
+    this.press = null; // the last time something pushed on it
+    this.flat = [0, 0, 1, 0]; // direction of that push, and how deep the skin gives way, in radii
+  }
+  /** Something pushes the ball along n and changes its speed by dv within +-d seconds. */
+  squeeze(t, dv, d) {
+    const l = Math.hypot(dv[0], dv[1], dv[2]);
+    if (l < 0.5) return;
+    this.press = { t, n: dv.map((k) => k / l), d: Math.max(d * 1.3, 0.014), k: Math.min(0.3, 0.0125 * l * Math.min(1, Math.sqrt(0.012 / Math.max(d, 1e-3)))) };
+  }
+  skin(t) {
+    const { press: q, flat } = this, u = q ? Math.abs(t - q.t) / q.d : 1;
+    if (u < 1) { const c = Math.cos((u * Math.PI) / 2); flat[0] = q.n[0]; flat[1] = q.n[1]; flat[2] = q.n[2]; flat[3] = q.k * c * c; } else flat[3] = 0;
   }
   hold(path) {
     this.mode = 'held';
@@ -117,6 +129,7 @@ export class Ball {
     this.flight = flight;
     this.dwell = this.last ? dwell : 0;
     this.nudge = null;
+    if (this.last) { const v = this.last.velocity(flight.t0); this.squeeze(flight.t0, flight.v0.map((k, i) => k - v[i]), dwell); }
   }
   /** Same touch, better decision: change where the ball is going without a visible jump. */
   amend(flight, now) {
@@ -143,7 +156,7 @@ export class Ball {
     return out;
   }
   update(t, dt, events) {
-    if (this.mode === 'loose') this.roll(dt, events);
+    if (this.mode === 'loose') this.roll(dt, events, t);
     else {
       this.at(t, mix);
       for (let i = 0; i < 3; i++) { if (dt > 0) this.v[i] = (mix[i] - this.p[i]) / dt; this.p[i] = mix[i]; }
@@ -151,6 +164,7 @@ export class Ball {
       else { const k = 1 - Math.exp(-dt * 60); for (let i = 0; i < 3; i++) this.w[i] += (this.flight.w[i] - this.w[i]) * k; }
     }
     this.spin(dt);
+    this.skin(t);
   }
   /** Nobody is playing it: bounce off the floor, the net and the walls, then roll to rest. */
   release(t) {
@@ -158,7 +172,7 @@ export class Ball {
     this.mode = 'loose';
     this.bounces = 0;
   }
-  roll(dt, events) {
+  roll(dt, events, t = 0) {
     const { p, v, w } = this;
     const before = p[0];
     if (p[2] > R + 1e-4 || v[2] > 0.05) advance(p, v, w, dt);
@@ -172,7 +186,7 @@ export class Ball {
       v[0] -= sx * 0.4 * 0.7; v[1] -= sy * 0.4 * 0.7;
       w[1] += (sx * 0.6 * 0.9) / R; w[0] -= (sy * 0.6 * 0.9) / R; w[2] *= 0.7;
       this.bounces++;
-      if (hit > 0.6) events?.('bounce', { at: [...p], speed: hit });
+      if (hit > 0.6) { this.squeeze(t, [0, 0, hit * 1.74], 0.012); events?.('bounce', { at: [...p], speed: hit }); }
     } else if (p[2] <= R + 1e-4) { w[1] = v[0] / R; w[0] = -v[1] / R; w[2] *= Math.exp(-dt * 2); }
     if (Math.abs(p[1]) < WIDE + 0.3 && p[2] < NET + R && p[2] > NET - NET_DEEP - R && Math.abs(p[0]) < R && before * v[0] < 0) {
       const s = Math.sign(before) || 1;
@@ -184,6 +198,7 @@ export class Ball {
     for (const [i, lim] of [[0, HALL.x - R], [1, HALL.y - R]]) if (Math.abs(p[i]) > lim) {
       if (Math.abs(v[i]) > 0.5) events?.('bounce', { at: [...p], speed: Math.abs(v[i]), wall: true });
       p[i] = Math.sign(p[i]) * lim;
+      this.squeeze(t, [0, 1, 2].map((k) => (k === i ? -1.6 * v[i] : 0)), 0.012);
       v[i] *= -0.6;
     }
   }

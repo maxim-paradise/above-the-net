@@ -5,7 +5,7 @@ export const V = {
   L_HIP: 0, R_HIP: 6, WAIST: 12, L_ARM: 15, R_ARM: 22, // first joint of each limb in q
 };
 // Body index = joint index + 1. The pelvis is body 0.
-export const PELVIS = 0, L_FOOT = 6, R_FOOT = 12, TORSO = 15, L_HAND = 22, R_HAND = 29;
+export const PELVIS = 0, L_FOOT = 6, R_FOOT = 12, TORSO = 15, L_FOREARM = 19, L_HAND = 22, R_FOREARM = 26, R_HAND = 29;
 export const LINKS = 30, JOINTS = 29;
 
 export class Rig {

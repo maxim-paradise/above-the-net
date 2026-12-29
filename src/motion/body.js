@@ -12,7 +12,8 @@ const HIP = [0.0, 0.1165, -0.1335]; // hip-roll axis in the pelvis frame
 export const BALL = 0.105;
 // Palm centre and the way it faces, in the hand link. Mirrored in y for the right hand.
 export const PALM = [0.105, -0.024, 0], FACE = [0, -1, 0];
-const PULL = 1; // while the hand is only on its way, a swing keeps close to the written pose
+export const SPOT = 0.125; // from the elbow to where a ball lies on the forearm
+const PULL = 1; // while a hand is only on its way, it keeps close to the written pose
 export const clamp = (x, a, b) => (x < a ? a : x > b ? b : x);
 export const lerp = (a, b, u) => a + (b - a) * u;
 export const smooth = (u) => (u <= 0 ? 0 : u >= 1 ? 1 : u * u * (3 - 2 * u));
@@ -96,6 +97,8 @@ export class Body {
     this.prev = new Float64Array(UPPER);
     this.rate = new Float64Array(UPPER);
     this.tmp = new Float64Array(UPPER);
+    this.push = [0, 0]; // acceleration to step aside for somebody
+    this.jolt = { q: new Float64Array(UPPER), v: new Float64Array(UPPER), z: 0, p: 0, r: 0, vz: 0, vp: 0, vr: 0, on: false }; // recoil
     this.now = 0;
     this.place(0, 0, 0);
   }
@@ -133,6 +136,20 @@ export class Body {
     if (face !== null) this.facing = face;
   }
 
+  /** Be at a spot at time t: standing if there is time to stop, otherwise running through it as slowly as possible. */
+  arrive(x, y, t, face) {
+    const dx = x - this.x, dy = y - this.y, d = Math.hypot(dx, dy) || 1;
+    let vx = 0, vy = 0;
+    for (let v = 0; v <= 2.6; v += 0.65) {
+      vx = (dx / d) * v; vy = (dy / d) * v;
+      this.move(x, y, { t: v ? t : t - 0.05, vx, vy, face });
+      const goal = { ...this.goal }, [p] = this.forecast([t]);
+      Object.assign(this.goal, goal);
+      if (Math.hypot(p.x - x, p.y - y) < 0.025) break;
+    }
+    return [vx, vy];
+  }
+
   // -------------------------------------------------------------- root
   drive(dt) {
     const g = this.goal;
@@ -157,12 +174,17 @@ export class Body {
         return;
       }
     }
+    if (g.t !== null && (g.vx || g.vy) && this.now > g.t + 0.012 && !(j && this.now <= j.off)) { // ran through the spot: come to rest further on, not back there
+      const side = Math.sign(this.x) || 1, x = this.x + this.vx * 0.16;
+      Object.assign(g, { x: x * side < 0.36 ? 0.36 * side : x, y: this.y + this.vy * 0.16, t: null, vx: 0, vy: 0, speed: 2.4 });
+    }
     const dx = g.x - this.x, dy = g.y - this.y, d = Math.hypot(dx, dy);
     let tau, damp = 4;
     if (g.t !== null && g.t - this.now > 0.012) tau = g.t - this.now;
     else { tau = Math.max(0.34, d / (0.6 * g.speed)); damp = 4.9; }
     let ax = (6 * dx) / (tau * tau) - (damp * this.vx + 2 * g.vx) / tau;
     let ay = (6 * dy) / (tau * tau) - (damp * this.vy + 2 * g.vy) / tau;
+    ax += this.push[0]; ay += this.push[1];
     const a = Math.hypot(ax, ay), top = this.maxAccel ?? 11;
     if (a > top) { ax *= top / a; ay *= top / a; }
     this.vx += ax * dt; this.vy += ay * dt;
@@ -174,8 +196,8 @@ export class Body {
   }
   /** Where the root will be at time t if nothing changes (same law as drive). */
   forecast(times) {
-    const s = { x: this.x, y: this.y, vx: this.vx, vy: this.vy, ax: this.ax, ay: this.ay, now: this.now, skid: this.skid };
-    this.skid = null;
+    const s = { x: this.x, y: this.y, vx: this.vx, vy: this.vy, ax: this.ax, ay: this.ay, now: this.now, skid: this.skid, push: this.push };
+    this.skid = null; this.push = [0, 0];
     const out = [];
     for (const t of times) {
       while (this.now < t - 1e-6) {
@@ -381,7 +403,6 @@ export class Body {
     if (a && t >= a.track.start && t <= a.track.end) {
       a.track.at(t, u);
       if (a.flip) flip(u, u);
-      if (a.lift) { const w = smooth(1 + t / 0.3) * (1 - smooth(t / 0.4)); u[3] += a.lift * w; u[10] += a.lift * w; u[4] += a.spread * w; u[11] -= a.spread * w; }
     } else {
       const run = smooth((speed - 1.3) / 1.4), low = Math.max(this.crouch, 0.25 * smooth(speed)), g = this.guard;
       for (let i = 0; i < UPPER; i++) {
@@ -419,6 +440,53 @@ export class Body {
       this.rate[i] = dt > 0 ? clamp((u[i] - this.prev[i]) / dt, -25, 25) : 0;
       this.prev[i] = this.u[i] = u[i];
     }
+    this.recoil(dt);
+  }
+
+  // -------------------------------------------------------------- impacts
+  /**
+   * A ball strikes a link: the momentum J (N s, world axes) goes in at the point p and runs down the chain.
+   * Every joint gets the angular momentum about its own axis, shared out over the inertia it carries.
+   */
+  knock(link, p, J) {
+    const { pose: { R, T }, rig, jolt } = this;
+    for (let b = link; b > PELVIS; b = rig.parent[b]) {
+      if (b <= R_FOOT) break; // legs stand on the floor
+      const a = rig.axis[b], o = b * 9, k = b * 3, x = R[o + a], y = R[o + 3 + a], z = R[o + 6 + a];
+      const dx = p[0] - T[k], dy = p[1] - T[k + 1], dz = p[2] - T[k + 2];
+      const twist = (y * dz - z * dy) * J[0] + (z * dx - x * dz) * J[1] + (x * dy - y * dx) * J[2];
+      let inertia = 0.02; // the rotor of the motor, seen through its gearbox
+      for (let c = b; c < rig.mass.length; c++) {
+        let q = c;
+        while (q > b) q = rig.parent[q];
+        if (q !== b) continue;
+        const ex = T[c * 3] - T[k], ey = T[c * 3 + 1] - T[k + 1], ez = T[c * 3 + 2] - T[k + 2], along = ex * x + ey * y + ez * z;
+        inertia += rig.mass[c] * (ex * ex + ey * ey + ez * ez - along * along + 0.0025);
+      }
+      jolt.v[b - 13] = clamp(jolt.v[b - 13] + twist / inertia, -9, 9);
+    }
+    const M = rig.totalMass, cy = Math.cos(this.yaw), sy = Math.sin(this.yaw), ahead = J[0] * cy + J[1] * sy, left = -J[0] * sy + J[1] * cy, arm = p[2] - this.z;
+    this.vx += J[0] / M; this.vy += J[1] / M;
+    jolt.vz += (J[2] / M) * 1.5;
+    jolt.vp += (ahead * arm - J[2] * ((p[0] - this.x) * cy + (p[1] - this.y) * sy)) / 3.2; // 35 kg on a 0.3 m radius of gyration
+    jolt.vr -= (left * arm) / 3.2;
+  }
+  /** Motors pull every joint back like a damped spring. */
+  recoil(dt) {
+    const { jolt, u } = this, { q, v } = jolt, k = 17, c = 2 * 0.62 * k;
+    if (!jolt.on && !v.some((x) => x !== 0) && !jolt.vz && !jolt.vp) return;
+    let most = 0;
+    for (let i = 0; i < UPPER; i++) {
+      v[i] += (-k * k * q[i] - c * v[i]) * dt; q[i] += v[i] * dt;
+      u[i] += q[i];
+      most = Math.max(most, Math.abs(q[i]), Math.abs(v[i]) / k);
+    }
+    for (const [x, w] of [['z', 13], ['p', 11], ['r', 11]]) {
+      jolt['v' + x] += (-w * w * jolt[x] - 1.5 * w * jolt['v' + x]) * dt; jolt[x] += jolt['v' + x] * dt;
+      most = Math.max(most, Math.abs(jolt[x]), Math.abs(jolt['v' + x]) / w);
+    }
+    jolt.on = most > 2e-4;
+    if (!jolt.on) { q.fill(0); v.fill(0); jolt.z = jolt.p = jolt.r = jolt.vz = jolt.vp = jolt.vr = 0; }
   }
 
   // -------------------------------------------------------------- put it together
@@ -454,9 +522,9 @@ export class Body {
     const bob = this.walking && !this.jump ? Math.hypot(this.vx, this.vy) : 0;
     const c = Math.cos(this.phase * 4 * Math.PI - 0.6), s2 = Math.sin(this.phase * 2 * Math.PI);
     const run = smooth((bob - 1.6) / 1.2);
-    const z = this.z + (bob ? lerp(0.007, -0.022, run) * c * clamp(bob, 0, 1.4) : 0);
+    const { jolt } = this, z = this.z + jolt.z + (bob ? lerp(0.007, -0.022, run) * c * clamp(bob, 0, 1.4) : 0);
     const sway = 0.018 * s2 * clamp(bob, 0, 1) * (1 - run), cy = Math.cos(this.yaw), sy = Math.sin(this.yaw);
-    pose.root(this.x - sway * sy, this.y + sway * cy, z, this.yaw + 0.1 * s2 * run, this.pitch, this.roll + 0.035 * s2 * clamp(bob, 0, 1));
+    pose.root(this.x - sway * sy, this.y + sway * cy, z, this.yaw + 0.1 * s2 * run, this.pitch + jolt.p, this.roll + jolt.r + 0.035 * s2 * clamp(bob, 0, 1));
     for (let i = 0; i < UPPER; i++) q[12 + i] = clamp(this.u[i], rig.lo[12 + i], rig.hi[12 + i]);
     pose.forward(13, 29);
     this.touch(dt);
@@ -480,10 +548,11 @@ export class Body {
       // the last frame can lead the arm around the wrong side of the shoulder.
       if (h.q && !h.swing) for (let i = 0; i < 7; i++) pose.q[first + i] = h.q[i];
       h.q ??= new Float64Array(7);
-      h.miss = reach(pose, first, 7, { link: h.side ? R_HAND : L_HAND, point: h.point ?? [PALM[0], PALM[1] * side, PALM[2]], at: g.at,
+      if (h.fore) h.miss = this.fore(pose, h.side, g, base, PULL * (1 - w) ** 2);
+      else h.miss = reach(pose, first, 7, { link: h.side ? R_HAND : L_HAND, point: h.point ?? [PALM[0], PALM[1] * side, PALM[2]], at: g.at,
         axisA: [0, FACE[1] * side, 0], dirA: g.n, wA: h.wA ?? 0.5, axisB: [1, 0, 0], dirB: g.f, wB: g.f ? h.wB ?? 0.4 : 0 }, base, h.swing ? 0.004 + PULL * (1 - w) ** 2 : 0.004, 14);
       if (h.seen && !h.swing) { // never faster than a motor could follow
-        const far = 32 * dt;
+        const far = (h.fore ? 20 : 32) * dt;
         for (let i = 0; i < 7; i++) pose.q[first + i] = clamp(pose.q[first + i], h.q[i] - far, h.q[i] + far);
         pose.forward(first + 1, first + 7);
       }
@@ -494,6 +563,14 @@ export class Body {
         pose.forward(first + 1, first + 7);
       }
     }
+  }
+  /** One half of a forearm platform: the forearm lies along `dir` with the ball at SPOT, then the hand goes to its partner. */
+  fore(pose, side, { at, dir, palm, grip }, ref, pull = 0) {
+    const first = side ? V.R_ARM : V.L_ARM, m = side ? -1 : 1;
+    const miss = reach(pose, first, 5, { link: first + 5, point: [SPOT - 0.1, 0, 0], at, axisA: [0, -m, 0], dirA: palm, wA: 0.2, axisB: [1, 0, 0], dirB: dir, wB: 1.2 }, ref, 0.002 + pull, 14);
+    pose.forward(first + 6, first + 7);
+    reach(pose, first + 5, 2, { link: first + 7, point: [0.09, 0, 0], at: grip }, ref, 0.02, 8);
+    return miss;
   }
   /** Legs from a written track (dives): the feet follow, so stepping can take over from there. */
   lower(w) {

@@ -30,7 +30,7 @@ window.play = (at, s = 1, until = null) => {
 };
 window.pose = () => {
   match.players.forEach((p, i) => actors.robot(i, p.body.pose, p, null));
-  match.balls.forEach((b, i) => actors.ball(i, b.p, b.q));
+  match.balls.forEach((b, i) => actors.ball(i, b.p, b.q, b.flat));
 };
 window.view = ({ eye, at, fov = 38, evening = 0, lamps = 0, match: when = null, seed: s = 1 }) => {
   if (when !== null) window.play(when, s);

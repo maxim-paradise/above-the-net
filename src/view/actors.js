@@ -104,7 +104,7 @@ void main() {
 }`;
 
 const BALL_V = /* glsl */ `
-uniform vec4 uAt[3], uTurn[3];
+uniform vec4 uAt[3], uTurn[3], uFlat[3];
 attribute float aBall;
 varying vec3 vP, vN, vLocal;
 vec3 spin(vec4 q, vec3 v) { return v + 2. * cross(q.xyz, cross(q.xyz, v) + q.w * v); }
@@ -112,7 +112,12 @@ void main() {
   int i = int(aBall + .5);
   vLocal = position;
   vN = spin(uTurn[i], position);
-  vP = uAt[i].xyz + vN * uAt[i].w;
+  // Under a push the near side goes flat, the rest bulges, and the ball moves in by as much as its skin gives.
+  vec3 to = uFlat[i].xyz, p = vN;
+  float deep = uFlat[i].w, h = dot(vN, to), low = deep - 1.;
+  p = (vN - to * h) * (1. + .32 * deep) + to * (max(h, low) - deep);
+  vN = normalize(mix(vN, -to, smoothstep(-.03, .1, low - h) * step(1e-4, deep)));
+  vP = uAt[i].xyz + p * uAt[i].w;
   gl_Position = projectionMatrix * viewMatrix * vec4(vP, 1.);
 }`;
 const BALL_F = /* glsl */ `
@@ -331,7 +336,8 @@ export class Actors {
     ball.instanceCount = 3;
     this.at = [0, 1, 2].map(() => new T.Vector4(0, 0, -5, R));
     this.turn = [0, 1, 2].map(() => new T.Vector4(0, 0, 0, 1));
-    const balls = Object.assign(Object.create(null), shared, { uAt: { value: this.at }, uTurn: { value: this.turn } });
+    this.flat = [0, 1, 2].map(() => new T.Vector4(0, 0, 1, 0));
+    const balls = Object.assign(Object.create(null), shared, { uAt: { value: this.at }, uTurn: { value: this.turn }, uFlat: { value: this.flat } });
     const m = add(scene, new T.Mesh(ball, new T.ShaderMaterial({ vertexShader: BALL_V, fragmentShader: LIGHT + ENV + BALL_F, uniforms: balls })), SEEN.camera);
     m.layers.enable(SEEN.mirror);
     add(shadows, new T.Mesh(ball, new T.ShaderMaterial({ vertexShader: BALL_V, fragmentShader: 'varying vec3 vP, vN, vLocal; void main() { gl_FragColor = vec4(gl_FragCoord.z); }', uniforms: balls, polygonOffset: true, polygonOffsetFactor: 1.5, polygonOffsetUnits: 3 })));
@@ -402,9 +408,11 @@ export class Actors {
     }
     return sum / 7;
   }
-  ball(i, p, q, size = R) {
-    this.at[i].set(p[0], p[1], p[2], size);
+  /** p: centre, q: orientation, flat: direction and depth of a dent. */
+  ball(i, p, q, flat) {
+    this.at[i].set(p[0], p[1], p[2], R);
     this.turn[i].set(q[0], q[1], q[2], q[3]);
+    this.flat[i].set(flat[0], flat[1], flat[2], flat[3]);
     const k = (this.count + i) * 28, l = this.lumps;
     l.fill(0, k, k + 28);
     l.set([p[0], p[1], p[2], R], k);
