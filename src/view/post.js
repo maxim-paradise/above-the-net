@@ -1,35 +1,29 @@
 // The camera after the shutter: sun shafts cut by whoever jumps through them, bloom, film response.
-import * as T from 'three';
+import { Vec } from './gl.js';
 import { LIGHT, ROOM } from './glsl.js';
 
 const f = (x) => { const s = String(+x.toFixed(5)); return s.includes('.') ? s : s + '.'; };
-const VERT = 'varying vec2 vUv; void main() { vUv = position.xy * .5 + .5; gl_Position = vec4(position.xy, 0., 1.); }';
-const tri = new T.BufferGeometry().setAttribute('position', new T.BufferAttribute(new Float32Array([-1, -1, 0, 3, -1, 0, -1, 3, 0]), 3));
-const eye = new T.Camera();
+/** One triangle that covers the screen, without any data. */
+export const SCREEN = 'out vec2 vUv; void main() { vUv = vec2(gl_VertexID & 1, gl_VertexID >> 1) * 2.; gl_Position = vec4(vUv * 2. - 1., 0., 1.); }';
 
+/** One picture made from others. */
 class Pass {
-  constructor(fragmentShader, uniforms = {}, defines = {}) {
-    this.material = new T.ShaderMaterial({ vertexShader: VERT, fragmentShader, uniforms, defines, depthTest: false, depthWrite: false });
-    this.u = this.material.uniforms;
-    this.scene = new T.Scene();
-    const m = new T.Mesh(tri, this.material);
-    m.frustumCulled = false;
-    this.scene.add(m);
+  constructor(gl, fragment, uniforms = {}, defines = '') {
+    this.gl = gl;
+    this.u = uniforms;
+    this.mesh = { program: gl.program(SCREEN, fragment, defines), uniforms, geometry: (gl.nothing ??= gl.geometry({})), range: [0, 3], test: false, write: false };
   }
-  draw(renderer, target) {
-    renderer.setRenderTarget(target);
-    renderer.render(this.scene, eye);
-  }
+  draw(target, camera) { this.gl.begin(target, { clear: null }); this.gl.draw(this.mesh, camera); }
 }
 
 const SHAFTS = /* glsl */ `
-varying vec2 vUv;
+in vec2 vUv;
 uniform highp sampler2D uDepth;
-uniform mat4 uInverse;
+uniform mat4 uBack;
 uniform vec2 uClip;
 void main() {
   float z = texture(uDepth, vUv).r;
-  vec4 q = uInverse * vec4(vec3(vUv, z) * 2. - 1., 1.);
+  vec4 q = uBack * vec4(vec3(vUv, z) * 2. - 1., 1.);
   vec3 d = q.xyz / q.w - uEye;
   float len = length(d);
   d /= len;
@@ -53,11 +47,11 @@ void main() {
       sum *= (1. - m * m) / (12.566 * pow(1. + m * m - 2. * m * c, 1.5));
     }
   }
-  gl_FragColor = vec4(sum, lin, 0., 1.);
+  outColor = vec4(sum, lin, 0., 1.);
 }`;
 
 const SOFTEN = /* glsl */ `
-varying vec2 vUv;
+in vec2 vUv;
 uniform sampler2D uFrom;
 uniform vec2 uStep;
 void main() {
@@ -68,11 +62,11 @@ void main() {
     float k = exp(-float(i * i) * .11) * .2 * exp(-abs(t.g - c.g) * 3. / (1. + c.g * .25));
     sum += t.r * k; w += k;
   }
-  gl_FragColor = vec4(sum / w, c.g, 0., 1.);
+  outColor = vec4(sum / w, c.g, 0., 1.);
 }`;
 
 const DOWN = /* glsl */ `
-varying vec2 vUv;
+in vec2 vUv;
 uniform sampler2D uFrom;
 uniform float uFirst;
 vec3 tap(vec2 o) { vec3 c = texture(uFrom, vUv + o / vec2(textureSize(uFrom, 0))).rgb; return uFirst > .5 ? c / (1. + max(c.r, max(c.g, c.b)) * .12) : c; }
@@ -81,10 +75,10 @@ void main() {
   c += (tap(vec2(-1., -1.)) + tap(vec2(1., -1.)) + tap(vec2(-1., 1.)) + tap(vec2(1., 1.))) * .125;
   c += (tap(vec2(-2., 0.)) + tap(vec2(2., 0.)) + tap(vec2(0., -2.)) + tap(vec2(0., 2.))) * .0625;
   c += (tap(vec2(-2., -2.)) + tap(vec2(2., -2.)) + tap(vec2(-2., 2.)) + tap(vec2(2., 2.))) * .03125;
-  gl_FragColor = vec4(c, 1.);
+  outColor = vec4(c, 1.);
 }`;
 const UP = /* glsl */ `
-varying vec2 vUv;
+in vec2 vUv;
 uniform sampler2D uFrom, uSame;
 uniform float uMix;
 void main() {
@@ -92,11 +86,11 @@ void main() {
   vec3 c = texture(uFrom, vUv).rgb * 4.;
   c += (texture(uFrom, vUv + vec2(s.x, 0.)).rgb + texture(uFrom, vUv - vec2(s.x, 0.)).rgb + texture(uFrom, vUv + vec2(0., s.y)).rgb + texture(uFrom, vUv - vec2(0., s.y)).rgb) * 2.;
   c += texture(uFrom, vUv + s).rgb + texture(uFrom, vUv - s).rgb + texture(uFrom, vUv + vec2(s.x, -s.y)).rgb + texture(uFrom, vUv + vec2(-s.x, s.y)).rgb;
-  gl_FragColor = vec4(mix(texture(uSame, vUv).rgb, c / 16., uMix), 1.);
+  outColor = vec4(mix(texture(uSame, vUv).rgb, c / 16., uMix), 1.);
 }`;
 
 const FILM = /* glsl */ `
-varying vec2 vUv;
+in vec2 vUv;
 uniform sampler2D uScene, uBloom, uShafts;
 uniform highp sampler2D uDepth;
 uniform vec3 uSunColor, uAirColor;
@@ -141,48 +135,43 @@ void main() {
   c = mix(12.92 * c, 1.055 * pow(max(c, 1e-5), vec3(1. / 2.4)) - .055, step(.0031308, c));
   float g = hash(gl_FragCoord.xy + uLook.w * 61.) + hash(gl_FragCoord.xy + 17. + uLook.w * 37.) - 1.;
   c += g * (.011 + .010 * (1. - dot(c, vec3(.33))));
-  gl_FragColor = vec4(c * uLook.z, 1.);
+  outColor = vec4(c * uLook.z, 1.);
 }`;
 
 export class Post {
-  constructor(shared, { samples = 4, steps = 22, levels = 5 } = {}) {
-    const half = { type: T.HalfFloatType, depthBuffer: false };
-    this.main = new T.WebGLRenderTarget(8, 8, { type: T.HalfFloatType, samples });
-    this.main.depthTexture = new T.DepthTexture(8, 8, T.UnsignedIntType);
-    this.mirror = new T.WebGLRenderTarget(8, 8, { type: T.HalfFloatType, generateMipmaps: true, minFilter: T.LinearMipmapLinearFilter });
-    this.air = [0, 1].map(() => new T.WebGLRenderTarget(8, 8, { ...half, format: T.RGFormat }));
-    this.chain = Array.from({ length: levels }, () => [0, 1].map(() => new T.WebGLRenderTarget(8, 8, half)));
-    const clip = { value: new T.Vector2(0.1, 80) }, depth = { value: this.main.depthTexture };
-    this.shafts = new Pass(LIGHT + SHAFTS, Object.assign({ uDepth: depth, uInverse: { value: new T.Matrix4() }, uClip: clip }, shared), { STEPS: steps });
-    this.soften = new Pass(SOFTEN, { uFrom: { value: null }, uStep: { value: new T.Vector2() } });
-    this.down = new Pass(DOWN, { uFrom: { value: null }, uFirst: { value: 0 } });
-    this.up = new Pass(UP, { uFrom: { value: null }, uSame: { value: null }, uMix: { value: 0.6 } });
-    this.film = new Pass(FILM, { uScene: { value: this.main.texture }, uBloom: { value: this.chain[0][1].texture }, uShafts: { value: this.air[0].texture },
-      uDepth: depth, uSunColor: shared.uSunColor, uAirColor: { value: new T.Vector3(0.016, 0.0165, 0.018) }, uClip: clip, uLook: { value: new T.Vector4(1, 0, 1, 0) } });
+  constructor(gl, shared, { samples = 4, steps = 22, levels = 5 } = {}) {
+    this.gl = gl;
+    this.main = gl.target({ format: 'rgb', depth: 'read', samples });
+    this.mirror = gl.target({ format: 'rgba16', depth: true, mips: true }); // alpha: height above the floor
+    this.air = [0, 1].map(() => gl.target({ format: 'rg16' }));
+    this.chain = Array.from({ length: levels }, () => [0, 1].map(() => gl.target({ format: 'rgb' })));
+    const box = (value) => ({ value }), clip = box(new Vec(0.1, 80)), depth = box(this.main.z), of = (t) => box(t.texture);
+    this.shafts = new Pass(gl, LIGHT + SHAFTS, { uDepth: depth, uClip: clip, ...shared }, `#define STEPS ${steps}\n`);
+    this.soften = new Pass(gl, SOFTEN, { uFrom: box(null), uStep: box(new Vec()) });
+    this.down = new Pass(gl, DOWN, { uFrom: box(null), uFirst: box(0) });
+    this.up = new Pass(gl, UP, { uFrom: box(null), uSame: box(null), uMix: box(0.6) });
+    this.film = new Pass(gl, FILM, { uScene: of(this.main), uBloom: of(this.chain[0][1]), uShafts: of(this.air[0]), uDepth: depth, uSunColor: shared.uSunColor, uAirColor: box(new Vec(0.016, 0.0165, 0.018)), uClip: clip, uLook: box(new Vec(1, 0, 1, 0)) });
   }
   resize(w, h) {
-    this.main.setSize(w, h);
     const a = (k) => [Math.max(2, Math.round(w * k)), Math.max(2, Math.round(h * k))];
-    this.mirror.setSize(...a(0.5));
-    for (const t of this.air) t.setSize(...a(0.5));
-    this.chain.forEach((pair, i) => pair.forEach((t) => t.setSize(...a(0.5 / 2 ** i))));
+    this.main.size(w, h);
+    this.mirror.size(...a(0.5));
+    for (const t of this.air) t.size(...a(0.5));
+    this.chain.forEach((pair, i) => pair.forEach((t) => t.size(...a(0.5 / 2 ** i))));
   }
   /** Everything between the finished scene and the screen. */
-  finish(renderer, camera, target = null) {
+  finish(camera) {
     const { shafts, soften, down, up, film, air, chain } = this;
     film.u.uClip.value.set(camera.near, camera.far);
-    shafts.u.uInverse.value.multiplyMatrices(camera.matrixWorld, camera.projectionMatrixInverse);
-    shafts.draw(renderer, air[0]);
-    const px = [1 / air[0].width, 1 / air[0].height];
-    soften.u.uFrom.value = air[0].texture; soften.u.uStep.value.set(px[0], 0); soften.draw(renderer, air[1]);
-    soften.u.uFrom.value = air[1].texture; soften.u.uStep.value.set(0, px[1]); soften.draw(renderer, air[0]);
+    shafts.draw(air[0], camera);
+    soften.u.uFrom.value = air[0].texture; soften.u.uStep.value.set(1 / air[0].w, 0); soften.draw(air[1]);
+    soften.u.uFrom.value = air[1].texture; soften.u.uStep.value.set(0, 1 / air[0].h); soften.draw(air[0]);
     let from = this.main.texture;
-    chain.forEach(([d], i) => { down.u.uFrom.value = from; down.u.uFirst.value = i ? 0 : 1; down.draw(renderer, d); from = d.texture; });
+    chain.forEach(([d], i) => { down.u.uFrom.value = from; down.u.uFirst.value = i ? 0 : 1; down.draw(d); from = d.texture; });
     for (let i = chain.length - 2; i >= 0; i--) {
-      up.u.uFrom.value = from; up.u.uSame.value = chain[i][0].texture; up.draw(renderer, chain[i][1]);
+      up.u.uFrom.value = from; up.u.uSame.value = chain[i][0].texture; up.draw(chain[i][1]);
       from = chain[i][1].texture;
     }
-    film.draw(renderer, target);
+    film.draw(null);
   }
 }
-export { Pass, tri };

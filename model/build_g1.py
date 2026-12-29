@@ -5,7 +5,8 @@
 """Build the web version of the Unitree G1 from the openly licensed MJCF and STL files.
 
   git clone https://github.com/mujocolab/mjlab third_party/mjlab
-  uv run --no-project model/build_g1.py            # -> model/g1.{json,bin}
+  uv run --no-project model/build_g1.py            # -> model/raw/g1.{json,bin}
+  node tools/pack.mjs                              # -> model/g1.json, g1.bin, g1-near.bin
 
 Input is the BSD-3-Clause G1 description that mjlab ships (see LICENSE next to this file).
 Nothing here touches motion capture, so the output can live in git.
@@ -260,7 +261,7 @@ def visor(cast, cols=72, rows=14):
 def main():
   ap = argparse.ArgumentParser(description=__doc__)
   ap.add_argument("--xml", type=Path, default=XML)
-  ap.add_argument("--out", type=Path, default=HERE)
+  ap.add_argument("--out", type=Path, default=HERE / "raw")
   a = ap.parse_args()
   bodies, visuals = read_model()
   index = {b["name"]: i for i, b in enumerate(bodies)}
@@ -358,9 +359,10 @@ def main():
     print(f"LOD{level}: {total} triangles per robot, {len(P)} stored vertices")
   meta = dict(source="Unitree G1 29-DoF rev 1.0, BSD-3-Clause, via mjlab 447b0ed", scale=scale, knot=knot,
               bodies=bodies, lods=lods)
+  a.out.mkdir(exist_ok=True)
   (a.out / "g1.bin").write_bytes(blob)
   (a.out / "g1.json").write_text(json.dumps(meta, separators=(",", ":")))
-  print("bytes", len(blob), "json", (a.out / "g1.json").stat().st_size)
+  print("bytes", len(blob), "- now run: node tools/pack.mjs")
 
 
 if __name__ == "__main__":

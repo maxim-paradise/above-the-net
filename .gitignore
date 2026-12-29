@@ -5,3 +5,5 @@ third_party/
 .vercel/
 __pycache__/
 .DS_Store
+model/raw/
+gym/raw/

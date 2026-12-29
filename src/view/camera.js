@@ -90,8 +90,7 @@ export class Cameraman {
     c.position.y = clamp(c.position.y, -6.8, 6.8);
     c.lookAt(x[3], x[4], x[5]);
     c.fov = x[6] - k * 1.6;
-    c.updateProjectionMatrix();
-    c.updateMatrixWorld(true);
+    c.update();
   }
 }
 export { clamp, lerp, mix, smooth, wide };

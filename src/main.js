@@ -1,6 +1,8 @@
 // The director: one clock, one match, one screen.
+import gym from '../gym/gym.json';
 import meta from '../model/g1.json';
-import g1Data from '../model/g1.bin?url';
+import farData from '../model/g1.bin?url';
+import nearData from '../model/g1-near.bin?url';
 import gymData from '../gym/gym.bin?url';
 import dela from './ui/fonts/dela.woff2?url';
 import sofia from './ui/fonts/sofia.woff2?url';
@@ -18,19 +20,19 @@ import { Input } from './input.js';
 const $ = (id) => document.getElementById(id), body = document.body;
 /** The ball on the loading screen climbs from the floor (0) to above the net (1). */
 const loading = (p) => { const e = $('load'), n = Math.round(p * 100); e.style.setProperty('--p', p); e.setAttribute('aria-valuenow', n); e.querySelector('b').textContent = n + '%'; };
-/** An asset is a file next to the page, or a part of the page itself in the single-file build. */
+/** An asset is a file next to the page, or a part of the page itself in the single-file build. `got` hears how many bytes have come. */
 async function bytes(uri, got) {
   if (uri.startsWith('data:')) return Uint8Array.from(atob(uri.slice(uri.indexOf(',') + 1)), (c) => c.charCodeAt(0));
-  const answer = await fetch(uri), size = +answer.headers.get('content-length');
+  const answer = await fetch(uri);
   if (!answer.ok) throw new Error(`${uri}: ${answer.status}`);
-  if (!got || !size || !answer.body) return new Uint8Array(await answer.arrayBuffer());
+  if (!got || !answer.body) return new Uint8Array(await answer.arrayBuffer());
   const parts = [];
   let n = 0;
   for (const reader = answer.body.getReader(); ;) {
     const { done, value } = await reader.read();
     if (done) break;
     parts.push(value); n += value.length;
-    got(Math.min(n / size, 1));
+    got(value.length);
   }
   const all = new Uint8Array(n);
   parts.reduce((o, part) => (all.set(part, o), o + part.length), 0);
@@ -42,21 +44,25 @@ const store = { get(k, d) { try { return localStorage.getItem('above-the-net.' +
 const paint = () => new Promise((r) => { requestAnimationFrame(() => setTimeout(r, 0)); setTimeout(r, 250); });
 
 // ---------------------------------------------------------------- set the scene
-const share = [0, 0], files = [g1Data, gymData];
-loading(0.08);
-const [robot, hall] = await Promise.all(files.map((uri, i) => bytes(uri, (k) => { share[i] = k; loading(0.08 + 0.3 * (share[0] + share[1])); })).concat([['Dela', dela], ['Sofia', sofia]].map(async ([name, uri]) => {
-  try { document.fonts.add(await new FontFace(name, (await bytes(uri)).buffer, name === 'Sofia' ? { weight: '100 1000' } : {}).load()); } catch { /* the fallback fonts are fine */ }
-})));
-loading(0.7);
-await paint();
-const manual = new URLSearchParams(location.search).has('still');
-const phone = matchMedia('(pointer: coarse)').matches, wanted = new URLSearchParams(location.search).get('quality');
+const ask = new URLSearchParams(location.search), manual = ask.has('still');
+const phone = matchMedia('(pointer: coarse)').matches, quality = QUALITY[ask.get('quality')] ?? (phone ? QUALITY.low : QUALITY.high);
 if (manual) window.keepDrawing = true;
-loading(0.8);
-const rig = new Rig(meta), world = new World($('view'), hall, QUALITY[wanted] ?? (phone ? QUALITY.low : QUALITY.high));
-loading(0.88);
+loading(0.05);
+// The models come in while the shaders compile.
+const need = { gym: gymData, far: farData, ...(quality.lods[0] === 0 && { near: nearData }) }, total = Object.keys(need).reduce((a, k) => a + (meta.files[k] ?? gym.pack.size), 0);
+let here = 0;
+const files = Promise.all(Object.entries(need).map(async ([k, uri]) => [k, await bytes(uri, (n) => { here += n; loading(0.05 + 0.6 * Math.min(1, here / total)); })])).then(Object.fromEntries);
+const fonts = Promise.all([['Dela', dela], ['Sofia', sofia]].map(async ([name, uri]) => {
+  try { document.fonts.add(await new FontFace(name, (await bytes(uri)).buffer, name === 'Sofia' ? { weight: '100 1000' } : {}).load()); } catch { /* the fallback fonts are fine */ }
+}));
+const rig = new Rig(meta), world = new World($('view'), quality), actors = new Actors(world), tails = new Tails(world, 8), streak = new Streak(world), cues = new Cues(world);
+const [models] = await Promise.all([files, fonts]);
+world.load(models.gym);
+loading(0.72);
 await paint();
-const actors = new Actors(world, robot), tails = new Tails(world, 8), streak = new Streak(world), cues = new Cues(world);
+actors.load(models);
+loading(0.8);
+await world.ready((k) => loading(0.8 + 0.15 * k));
 const film = new Cameraman(world.camera), sound = new Sound(), input = new Input($('view'));
 const resize = () => world.resize(innerWidth, innerHeight);
 resize();
@@ -98,7 +104,7 @@ function say(big, small, lost) {
   s.classList.toggle('lost', !!lost); s.classList.remove('on'); void s.offsetWidth; s.classList.add('on');
 }
 function hint(text) { const h = $('hint'); if (text) h.textContent = text; h.classList.toggle('on', !!text); }
-const project = (p) => { const e = world.camera, v = { x: p[0], y: p[1], z: p[2] }, m = e.matrixWorldInverse.elements, q = e.projectionMatrix.elements; const x = m[0] * v.x + m[4] * v.y + m[8] * v.z + m[12], y = m[1] * v.x + m[5] * v.y + m[9] * v.z + m[13], z = m[2] * v.x + m[6] * v.y + m[10] * v.z + m[14]; return [(((q[0] * x) / -z) * 0.5 + 0.5) * innerWidth, (0.5 - ((q[5] * y) / -z) * 0.5) * innerHeight]; };
+const project = ([x, y, z]) => { const m = world.camera.all.e, [a, b, w] = [0, 1, 3].map((r) => m[r] * x + m[r + 4] * y + m[r + 8] * z + m[r + 12]); return [((a / w) * 0.5 + 0.5) * innerWidth, (0.5 - (b / w) * 0.5) * innerHeight]; };
 function pop(text, at) {
   const [x, y] = project(at), b = document.createElement('b'), i = document.createElement('i');
   i.textContent = text[0].toUpperCase() + text.slice(1); i.className = text; b.append(i);
@@ -242,7 +248,7 @@ function record(close) {
 function point() {
   const s = game.user ? -1 : 1;
   if (input.direct) { match.aim = { x: s * input.stick.x, y: input.stick.y }; return; }
-  const c = world.camera, m = c.matrixWorld.elements, tan = Math.tan((c.fov * Math.PI) / 360), px = input.point.x * tan * c.aspect, py = input.point.y * tan;
+  const c = world.camera, m = c.world.e, tan = Math.tan((c.fov * Math.PI) / 360), px = input.point.x * tan * c.aspect, py = input.point.y * tan;
   const d = [0, 1, 2].map((i) => m[i] * px + m[4 + i] * py - m[8 + i]), o = [m[12], m[13], m[14]];
   if (match.cue?.kind === 'block') { const k = -o[0] / (d[0] || 1e-6); match.aim = { x: 0, y: clamp(o[1] + d[1] * k, -2.4, 2.4) }; return; }
   let k = d[2] < -1e-3 ? -o[2] / d[2] : 1e3;

@@ -6,7 +6,8 @@ Everything is made of a few primitives (panels, boxes, tubes, folded cloth) in t
 x along the court, y across it (+y is the sunny side), z up, metres. Light that has bounced at least
 once is smooth, so it is baked per vertex with Cycles in four separate sets the game can mix:
 low golden sun, setting sun (bounces only, the direct light is computed live), open sky through the
-windows, and the ceiling lamps. Output: gym/gym.bin and gym/gym.json.
+windows, and the ceiling lamps. Output: gym/raw/gym.bin and gym/raw/gym.json, which `node tools/pack.mjs`
+turns into the small files that the game loads.
 """
 import json
 import math
@@ -597,7 +598,8 @@ def main():
         blob += b"\0" * (-len(blob) % 4)
         at[k] = len(blob)
         blob += a.tobytes()
-    (HERE / "gym.bin").write_bytes(blob)
+    (HERE / "raw").mkdir(exist_ok=True)
+    (HERE / "raw/gym.bin").write_bytes(blob)
     meta = {
         "verts": len(v), "size": size, "at": at, "wide": len(v) > 65535,
         "floor": [0, len(f0) * 3], "walls": [len(f0) * 3, int((~cast).sum()) * 3], "cast": [(len(f0) + int((~cast).sum())) * 3, int(cast.sum()) * 3],
@@ -606,8 +608,8 @@ def main():
         "room": {"x": X, "y": Y, "eaves": EAVES, "ridge": RIDGE, "bays": [-8, -4, 0, 4, 8], "window": WINDOW, "gallery": GALLERY, "stage": STAGE},
         "materials": [[name, *[round(k, 4) for k in c], r, me] for name, c, r, me in MATERIALS],
     }
-    (HERE / "gym.json").write_text(json.dumps(meta, separators=(",", ":")) + "\n")
-    print("gym.bin", len(blob), "bytes;", len(v), "vertices,", len(f), "triangles; scales", scales)
+    (HERE / "raw/gym.json").write_text(json.dumps(meta, separators=(",", ":")) + "\n")
+    print("gym.bin", len(blob), "bytes;", len(v), "vertices,", len(f), "triangles; scales", scales, "- now run: node tools/pack.mjs")
 
 
 if __name__ == "__main__":

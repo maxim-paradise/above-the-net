@@ -1,7 +1,8 @@
 // Still pictures of the gym with a match frozen in it. Used while authoring, not shipped with the game.
 import gymBlob from '../gym/gym.bin?url';
 import meta from '../model/g1.json';
-import blob from '../model/g1.bin?url';
+import far from '../model/g1.bin?url';
+import near from '../model/g1-near.bin?url';
 import { Rig } from './rig.js';
 import { Match } from './match/match.js';
 import { World, QUALITY } from './view/world.js';
@@ -9,9 +10,10 @@ import { Actors } from './view/actors.js';
 
 window.keepDrawing = true;
 const load = async (u) => new Uint8Array(await (await fetch(u)).arrayBuffer());
-const [gym, g1] = await Promise.all([load(gymBlob), load(blob)]);
-const world = new World(document.querySelector('#c'), gym, QUALITY[new URLSearchParams(location.search).get('q') ?? 'high']);
-const actors = new Actors(world, g1);
+const [gym, ...g1] = await Promise.all([load(gymBlob), load(far), load(near)]);
+const world = new World(document.querySelector('#c'), QUALITY[new URLSearchParams(location.search).get('q') ?? 'high']), actors = new Actors(world);
+world.load(gym);
+actors.load({ far: g1[0], near: g1[1] });
 world.resize(innerWidth, innerHeight);
 const rig = new Rig(meta);
 let match, seed;
@@ -39,8 +41,8 @@ window.view = ({ eye, at, fov = 38, evening = 0, lamps = 0, match: when = null, 
   world.camera.fov = fov;
   world.camera.position.set(...eye);
   world.camera.lookAt(...at);
-  world.camera.updateProjectionMatrix();
+  world.camera.update();
   for (let i = 0; i < 8; i++) { actors.update(0, 3); world.render({ evening, time: 3 }); }
 };
-window.shot = (s) => { window.view(s); const e = world.renderer.getContext().getError(); return e ? 'gl error ' + e : null; };
+window.shot = (s) => { window.view(s); const e = world.gl.gl.getError(); return e ? 'gl error ' + e : null; };
 window.ready = true;

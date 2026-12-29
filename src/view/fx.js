@@ -1,12 +1,12 @@
 // Things that move by themselves: headband tails and the streak behind a hard ball. And the marks that
 // tell a person where and when: timing ring, target on the floor, the path the ball would take.
-import * as T from 'three';
 import meta from '../../model/g1.json';
 import { TORSO } from '../rig.js';
 import { NET, R } from '../match/court.js';
+import { Vec } from './gl.js';
 import { ENV, LIGHT } from './glsl.js';
-import { SEEN } from './world.js';
-import { TEAM } from './actors.js';
+import { SEES } from './stage.js';
+import { QUAD, TEAM } from './actors.js';
 
 const N = 7, SEG = 0.036;
 
@@ -23,22 +23,17 @@ export class Tails {
       team[a] = team[a + 1] = c < count ? 0 : 1;
       if (i < N - 1) I.push(a, a + 1, a + 2, a + 1, a + 3, a + 2);
     }
-    const g = (this.geometry = new T.BufferGeometry());
-    g.setAttribute('position', new T.BufferAttribute(this.pos, 3).setUsage(T.DynamicDrawUsage));
-    g.setAttribute('normal', new T.BufferAttribute(this.nrm, 3).setUsage(T.DynamicDrawUsage));
-    g.setAttribute('aTeam', new T.BufferAttribute(team, 1));
-    g.setIndex(I);
-    const m = new T.Mesh(g, new T.ShaderMaterial({
-      vertexShader: 'attribute float aTeam; varying vec3 vP, vN; varying float vTeam; void main() { vP = position; vN = normal; vTeam = aTeam; gl_Position = projectionMatrix * viewMatrix * vec4(position, 1.); }',
-      fragmentShader: LIGHT + ENV + `varying vec3 vP, vN; varying float vTeam; uniform vec3 uTeam[2]; uniform vec3 uLamp;
+    const { gl, shared } = world, flat = (data, place, size, live) => ({ data, live, at: [[place, size, 'FLOAT']] });
+    this.geometry = gl.geometry({ index: Uint16Array.from(I), buffers: [flat(this.pos, 0, 3, true), flat(this.nrm, 1, 3, true), flat(team, 2, 1)] });
+    world.add({
+      geometry: this.geometry, uniforms: { ...shared, uTeam: { value: TEAM } }, cull: false, sees: SEES.camera, order: -1,
+      program: gl.program(`layout(location = 0) in vec3 aP; layout(location = 1) in vec3 aN; layout(location = 2) in float aTeam; uniform mat4 uCam; out vec3 vP, vN; out float vTeam;
+        void main() { vP = aP; vN = aN; vTeam = aTeam; gl_Position = uCam * vec4(aP, 1.); }`,
+      LIGHT + ENV + `in vec3 vP, vN; in float vTeam; uniform vec3 uTeam[2]; uniform vec3 uLamp;
         void main() { vec3 n = normalize(vN), v = normalize(uEye - vP); if (dot(n, v) < 0.) n = -n;
           vec3 a = uTeam[int(vTeam + .5)]; float s = sunbeam(vP, .015); if (s > 0.) s *= shadowNear(vP, n); float d = dot(n, uSun);
-          gl_FragColor = vec4(a * (envLight(n) * 1.4 + uLamp * .12 + uSunColor * s * (max(d, 0.) + max(-d, 0.) * .55) / PI), vP.z / 9.); }`,
-      uniforms: Object.assign(Object.create(null), world.shared, { uTeam: { value: TEAM.map((c) => new T.Vector3(c.r, c.g, c.b)) } }), side: T.DoubleSide,
-    }));
-    m.frustumCulled = false;
-    m.layers.set(SEEN.camera);
-    world.scene.add(m);
+          outColor = vec4(a * (envLight(n) * 1.4 + uLamp * .12 + uSunColor * s * (max(d, 0.) + max(-d, 0.) * .55) / PI), vP.z / 9.); }`),
+    });
     this.fresh = true;
   }
   /** `bones`: transform rows of all links as written for the shader. */
@@ -77,7 +72,7 @@ export class Tails {
       }
     }
     this.fresh = false;
-    this.geometry.attributes.position.needsUpdate = this.geometry.attributes.normal.needsUpdate = true;
+    this.geometry.send(0, 1);
   }
 }
 
@@ -87,21 +82,16 @@ export class Streak {
     this.n = n;
     this.list = [];
     this.pos = new Float32Array(n * 6); this.a = new Float32Array(n * 2);
-    const g = (this.geometry = new T.BufferGeometry()), I = [], side = new Float32Array(n * 2);
+    const { gl } = world, I = [], side = new Float32Array(n * 2), flat = (data, place, size, live) => ({ data, live, at: [[place, size, 'FLOAT']] });
     for (let i = 0; i < n; i++) { side[i * 2] = -1; side[i * 2 + 1] = 1; if (i < n - 1) I.push(i * 2, i * 2 + 1, i * 2 + 2, i * 2 + 1, i * 2 + 3, i * 2 + 2); }
-    g.setAttribute('position', new T.BufferAttribute(this.pos, 3).setUsage(T.DynamicDrawUsage));
-    g.setAttribute('aFade', new T.BufferAttribute(this.a, 1).setUsage(T.DynamicDrawUsage));
-    g.setAttribute('aSide', new T.BufferAttribute(side, 1));
-    g.setIndex(I);
-    this.tint = new T.Vector3(1, 0.8, 0.5);
-    const m = (this.mesh = new T.Mesh(g, new T.ShaderMaterial({
-      vertexShader: 'attribute float aFade, aSide; varying float vA, vS; void main() { vA = aFade; vS = aSide; gl_Position = projectionMatrix * viewMatrix * vec4(position, 1.); }',
-      fragmentShader: 'varying float vA, vS; uniform vec3 uTint; void main() { gl_FragColor = vec4(uTint * vA * pow(max(1. - vS * vS, 0.), 1.5), 0.); }',
-      uniforms: { uTint: { value: this.tint } }, transparent: true, depthWrite: false, side: T.DoubleSide, blending: T.CustomBlending, blendSrc: T.OneFactor, blendDst: T.OneFactor, blendSrcAlpha: T.ZeroFactor, blendDstAlpha: T.OneFactor,
-    })));
-    m.frustumCulled = false; m.renderOrder = 15;
-    m.layers.set(SEEN.camera);
-    world.scene.add(m);
+    this.geometry = gl.geometry({ index: Uint16Array.from(I), buffers: [flat(this.pos, 0, 3, true), flat(this.a, 1, 1, true), flat(side, 2, 1)] });
+    this.tint = new Vec(1, 0.8, 0.5);
+    this.mesh = {
+      geometry: this.geometry, uniforms: { uTint: { value: this.tint } }, blend: 'add', write: false, cull: false, sees: SEES.camera, order: 15,
+      program: gl.program('layout(location = 0) in vec3 aP; layout(location = 1) in float aFade; layout(location = 2) in float aSide; uniform mat4 uCam; out float vA, vS; void main() { vA = aFade; vS = aSide; gl_Position = uCam * vec4(aP, 1.); }',
+        'in float vA, vS; uniform vec3 uTint; void main() { outColor = vec4(uTint * vA * pow(max(1. - vS * vS, 0.), 1.5), 0.); }'),
+    };
+    world.add(this.mesh);
   }
   update(p, t, eye, strength = 1) {
     const l = this.list, last = l[0];
@@ -124,28 +114,30 @@ export class Streak {
       for (let r = 0; r < 3; r++) { pos[i * 6 + r] = c[r] - s[r] * w; pos[i * 6 + 3 + r] = c[r] + s[r] * w; }
       a[i * 2] = a[i * 2 + 1] = strength * Math.min(1, Math.max(0, (sp - 6.5) / 7)) * (1 - i / (n - 1)) ** 1.6 * 0.85 * (i ? 1 : 0.4);
     }
-    this.geometry.attributes.position.needsUpdate = this.geometry.attributes.aFade.needsUpdate = true;
+    this.geometry.send(0, 1);
   }
 }
 
 const SEEK = /* glsl */ `
-uniform highp sampler2D uDepth;
+uniform sampler2D uDepth;
 uniform float uGhost;
 float seen() { return gl_FragCoord.z <= texelFetch(uDepth, ivec2(gl_FragCoord.xy), 0).r + 2e-5 ? 1. : uGhost; }`;
-const BILL = 'uniform vec3 uAt; uniform float uSize; varying vec2 vQ; void main() { vec4 c = viewMatrix * vec4(uAt, 1.); vQ = position.xy * uSize; c.xy += vQ; gl_Position = projectionMatrix * c; }';
-const FLAT = 'uniform vec3 uAt; uniform float uSize; varying vec2 vQ; void main() { vQ = position.xy * uSize; gl_Position = projectionMatrix * viewMatrix * vec4(uAt + vec3(vQ, 0.), 1.); }';
+const MARK = QUAD + 'uniform vec3 uAt; uniform float uSize; out vec2 vQ; ';
+const BILL = MARK + 'uniform mat4 uView, uProj; void main() { vec4 c = uView * vec4(uAt, 1.); vQ = QUAD[gl_VertexID] * uSize; c.xy += vQ; gl_Position = uProj * c; }';
+const FLAT = MARK + 'uniform mat4 uCam; void main() { vQ = QUAD[gl_VertexID] * uSize; gl_Position = uCam * vec4(uAt + vec3(vQ, 0.), 1.); }';
+const WALL = MARK + 'uniform mat4 uCam; void main() { vQ = QUAD[gl_VertexID] * vec2(.55, .3); gl_Position = uCam * vec4(uAt + vec3(0., vQ), 1.); }';
 
 export class Cues {
   constructor(world) {
     this.world = world;
-    const quad = new T.PlaneGeometry(2, 2), depth = { value: world.post.main.depthTexture };
-    const make = (vertexShader, fragment, extra, size, ghost) => {
-      const uniforms = Object.assign({ uDepth: depth, uGhost: { value: ghost }, uAt: { value: new T.Vector3() }, uSize: { value: size }, uAlpha: { value: 0 }, uTint: { value: new T.Vector3(1, 0.93, 0.78) } }, extra);
-      const m = new T.Mesh(quad, new T.ShaderMaterial({ vertexShader, fragmentShader: SEEK + 'varying vec2 vQ; uniform float uAlpha; uniform vec3 uTint;' + fragment, uniforms, transparent: true, depthTest: false, depthWrite: false, side: T.DoubleSide }));
-      m.frustumCulled = false;
-      world.overlay.add(m);
-      return Object.assign(m, { u: uniforms });
+    const { gl } = world, depth = { value: world.post.main.z }, over = { blend: 'mix', test: false, write: false, cull: false };
+    const make = (vertex, fragment, extra, size, ghost) => {
+      const u = { uDepth: depth, uGhost: { value: ghost }, uAt: { value: new Vec() }, uSize: { value: size }, uAlpha: { value: 0 }, uTint: { value: new Vec(1, 0.93, 0.78) }, ...extra };
+      const m = { u, uniforms: u, geometry: gl.nothing, range: [0, 6], program: this.programs[fragment] ??= gl.program(vertex, SEEK + 'in vec2 vQ; uniform float uAlpha; uniform vec3 uTint;' + fragment), ...over };
+      world.overlay.push(m);
+      return m;
     };
+    this.programs = {}; // three hitters share one
     this.ring = make(BILL, `uniform float uR, uGoal, uHot, uBurst;
       float line(float d, float w) { float s = fwidth(d) + 1e-5; return 1. - smoothstep(w, w + s * 1.5, abs(d)); }
       void main() { float d = length(vQ), px = fwidth(d);
@@ -155,7 +147,7 @@ export class Cues {
         vec3 c = mix(uTint, vec3(1., .33, .10), uHot * b);
         float k = max(a, max(b, g)) * uAlpha;
         float q = line(d - uGoal - (1. - uBurst) * .30, .012 * uBurst) * uBurst;
-        gl_FragColor = vec4(mix(c, vec3(1., .82, .36), step(k, q)), max(k, q) * seen()); }`, { uR: { value: 0.4 }, uGoal: { value: R + 0.028 }, uHot: { value: 0 }, uBurst: { value: 0 } }, 0.75, 0.75);
+        outColor = vec4(mix(c, vec3(1., .82, .36), step(k, q)), max(k, q) * seen()); }`, { uR: { value: 0.4 }, uGoal: { value: R + 0.028 }, uHot: { value: 0 }, uBurst: { value: 0 } }, 0.75, 0.75);
     this.target = make(FLAT, `uniform float uTip, uPulse;
       void main() { float d = length(vQ), s = fwidth(d) + 1e-5, a = atan(vQ.y, vQ.x), r = mix(.30, .19, uTip) * (1. + .10 * uPulse);
         float ring = 1. - smoothstep(.016, .016 + s, abs(d - r));
@@ -163,32 +155,28 @@ export class Cues {
         float dot_ = 1. - smoothstep(.032, .032 + s, d);
         float cross_ = (1. - smoothstep(.009, .009 + s, min(abs(vQ.x), abs(vQ.y)))) * step(r - .07, d) * step(d, r + .06);
         float glow = exp(-d * d * 14.) * .22;
-        gl_FragColor = vec4(uTint, max(max(ring, max(dot_, cross_)), glow) * uAlpha * seen()); }`, { uTip: { value: 0 }, uPulse: { value: 0 } }, 0.5, 0.3);
+        outColor = vec4(uTint, max(max(ring, max(dot_, cross_)), glow) * uAlpha * seen()); }`, { uTip: { value: 0 }, uPulse: { value: 0 } }, 0.5, 0.3);
     this.feet = make(FLAT, `uniform float uTurn;
       void main() { float d = length(vQ), s = fwidth(d) + 1e-5, a = atan(vQ.y, vQ.x) + uTurn;
         float k = (1. - smoothstep(.012, .012 + s, abs(d - .36))) * smoothstep(.0, .06, abs(fract(a * .477464 ) - .5) - .12);
-        gl_FragColor = vec4(uTint, (k + exp(-pow(d - .3, 2.) * 60.) * .10) * uAlpha * seen()); }`, { uTurn: { value: 0 } }, 0.5, 0.12);
+        outColor = vec4(uTint, (k + exp(-pow(d - .3, 2.) * 60.) * .10) * uAlpha * seen()); }`, { uTurn: { value: 0 } }, 0.5, 0.12);
     this.picks = [0, 1, 2].map(() => make(BILL, `uniform float uOn;
       void main() { vec2 q = vQ / mix(.75, 1.15, uOn); float s = fwidth(q.y) + 1e-5; float d = max(abs(q.x) * .86 - q.y * .5, q.y) - .045;
         float f = 1. - smoothstep(0., s * 1.5, d), o = 1. - smoothstep(.006, .006 + s, abs(d));
-        gl_FragColor = vec4(uTint, max(o, f * uOn) * uAlpha * seen()); }`, { uOn: { value: 0 } }, 0.16, 1));
-    this.guard = make('uniform vec3 uAt; uniform float uSize; varying vec2 vQ; void main() { vQ = position.xy * vec2(.55, .3); gl_Position = projectionMatrix * viewMatrix * vec4(uAt + vec3(0., vQ), 1.); }',
+        outColor = vec4(uTint, max(o, f * uOn) * uAlpha * seen()); }`, { uOn: { value: 0 } }, 0.16, 1));
+    this.guard = make(WALL,
       `void main() { float w = max(abs(vQ.x) - .42, 0.), s = fwidth(vQ.y) + 1e-5; float l = 1. - smoothstep(.012, .012 + s, length(vec2(w, vQ.y + .16)));
         float up = smoothstep(.22, -.16, vQ.y) * step(-.16, vQ.y) * (1. - smoothstep(.36, .46, abs(vQ.x))) * .28;
-        gl_FragColor = vec4(uTint, max(l, up) * uAlpha * seen()); }`, {}, 1, 1);
+        outColor = vec4(uTint, max(l, up) * uAlpha * seen()); }`, {}, 1, 1);
     // Path of the ball as a dashed ribbon.
-    const M = (this.m = 48), g = new T.BufferGeometry(), I = [], k = new Float32Array(M * 4);
+    const M = (this.m = 48), I = [], k = new Float32Array(M * 4);
     this.path = new Float32Array(M * 6);
     for (let i = 0; i < M; i++) { k.set([i / (M - 1), -1, i / (M - 1), 1], i * 4); if (i < M - 1) I.push(i * 2, i * 2 + 1, i * 2 + 2, i * 2 + 1, i * 2 + 3, i * 2 + 2); }
-    g.setAttribute('position', new T.BufferAttribute(this.path, 3).setUsage(T.DynamicDrawUsage));
-    g.setAttribute('aK', new T.BufferAttribute(k, 2));
-    g.setIndex(I);
-    const u = { uDepth: depth, uGhost: { value: 0.5 }, uAlpha: { value: 0 }, uTint: { value: new T.Vector3(1, 0.93, 0.78) }, uFlow: { value: 0 } };
-    this.arc = Object.assign(new T.Mesh(g, new T.ShaderMaterial({ vertexShader: 'attribute vec2 aK; varying vec2 vK; void main() { vK = aK; gl_Position = projectionMatrix * viewMatrix * vec4(position, 1.); }',
-      fragmentShader: SEEK + 'varying vec2 vK; uniform float uAlpha, uFlow; uniform vec3 uTint; void main() { float f = fract(vK.x * 17. - uFlow), s = fwidth(vK.x * 17.); float d = smoothstep(.0, s + .02, f) * (1. - smoothstep(.55, .55 + s + .02, f)); float e = 1. - smoothstep(.55, 1., abs(vK.y)); gl_FragColor = vec4(uTint, d * e * uAlpha * seen() * smoothstep(0., .08, vK.x)); }',
-      uniforms: u, transparent: true, depthTest: false, depthWrite: false, side: T.DoubleSide })), { u });
-    this.arc.frustumCulled = false;
-    world.overlay.add(this.arc);
+    this.ribbon = gl.geometry({ index: Uint16Array.from(I), buffers: [{ data: this.path, live: true, at: [[0, 3, 'FLOAT']] }, { data: k, at: [[1, 2, 'FLOAT']] }] });
+    const u = { uDepth: depth, uGhost: { value: 0.5 }, uAlpha: { value: 0 }, uTint: { value: new Vec(1, 0.93, 0.78) }, uFlow: { value: 0 } };
+    this.arc = { u, uniforms: u, geometry: this.ribbon, ...over, program: gl.program('layout(location = 0) in vec3 aP; layout(location = 1) in vec2 aK; uniform mat4 uCam; out vec2 vK; void main() { vK = aK; gl_Position = uCam * vec4(aP, 1.); }',
+      SEEK + 'in vec2 vK; uniform float uAlpha, uFlow; uniform vec3 uTint; void main() { float f = fract(vK.x * 17. - uFlow), s = fwidth(vK.x * 17.); float d = smoothstep(.0, s + .02, f) * (1. - smoothstep(.55, .55 + s + .02, f)); float e = 1. - smoothstep(.55, 1., abs(vK.y)); outColor = vec4(uTint, d * e * uAlpha * seen() * smoothstep(0., .08, vK.x)); }') };
+    world.overlay.push(this.arc);
     this.all = [this.ring, this.target, this.feet, ...this.picks, this.guard, this.arc];
   }
   /** Lay the dashed line along a flight. */
@@ -202,7 +190,7 @@ export class Cues {
       s = last = l > 1e-6 ? s.map((k) => (k / l) * w) : last ?? [0, 0, w];
       for (let r = 0; r < 3; r++) { path[i * 6 + r] = c[r] - s[r]; path[i * 6 + 3 + r] = c[r] + s[r]; }
     }
-    this.arc.geometry.attributes.position.needsUpdate = true;
+    this.ribbon.send(0);
   }
   fade(mark, goal, dt, rate = 12) {
     const a = mark.u.uAlpha;

@@ -1,6 +1,6 @@
 // One match lasts as long as a sunset. `Evening` turns a single number (0 late afternoon, 0.85 the last
 // light just above the net, 1 dusk with the lamps on) into the sun, the sky and the baked bounce light.
-import * as T from 'three';
+import { Vec } from './gl.js';
 import gym from '../../gym/gym.json';
 
 const KEYS = [
@@ -18,10 +18,10 @@ export class Evening {
   constructor() {
     this.value = -1;
     this.lamps = new Float32Array(10); // each lamp warms up on its own
-    const v = () => ({ value: new T.Vector3() });
+    const v = () => ({ value: new Vec() });
     this.uniforms = {
-      uSun: v(), uSunColor: v(), uSkyLow: v(), uSkyHigh: v(), uGlow: v(), uLamp: v(), uAir: { value: new T.Vector4() },
-      uBake: { value: [0, 1, 2, 3].map(() => new T.Vector3()) }, uLampOn: { value: this.lamps },
+      uSun: v(), uSunColor: v(), uSkyLow: v(), uSkyHigh: v(), uGlow: v(), uLamp: v(), uAir: { value: new Vec() },
+      uBake: { value: [0, 1, 2, 3].map(() => new Vec()) }, uLampOn: { value: this.lamps },
     };
     this.gain = { sun: 1.8, sky: 3.4, lamps: 1.0 }; // the eye adapts: bounced light is lifted against the direct one
     this.set(0);
@@ -40,17 +40,17 @@ export class Evening {
     const now = (this.now = Object.fromEntries(Object.keys(a).map((key) => [key, mix(a[key], b[key], k)])));
     const el = (now.el * Math.PI) / 180, az = (now.az * Math.PI) / 180;
     u.uSun.value.set(Math.cos(el) * Math.sin(az), Math.cos(el) * Math.cos(az), Math.sin(el));
-    u.uSunColor.value.set(...now.sun).multiplyScalar(now.power);
-    u.uSkyLow.value.set(...now.low).multiplyScalar(now.sky);
-    u.uSkyHigh.value.set(...now.high).multiplyScalar(now.sky);
-    u.uGlow.value.set(...now.glow).multiplyScalar(5.5);
-    u.uLamp.value.set(...LAMP).multiplyScalar(on);
+    u.uSunColor.value.set(...now.sun).scale(now.power);
+    u.uSkyLow.value.set(...now.low).scale(now.sky);
+    u.uSkyHigh.value.set(...now.high).scale(now.sky);
+    u.uGlow.value.set(...now.glow).scale(5.5);
+    u.uLamp.value.set(...LAMP).scale(on);
     u.uAir.value.y = now.clouds; u.uAir.value.z = now.stars;
     const [g, l] = [gym.suns.gold[0], gym.suns.low[0]], m = Math.min(1, Math.max(0, (g - now.el) / (g - l))), s = gym.light.scale;
-    u.uBake.value[0].copy(u.uSunColor.value).multiplyScalar(s[0] * (1 - m) * this.gain.sun);
-    u.uBake.value[1].copy(u.uSunColor.value).multiplyScalar(s[1] * m * this.gain.sun);
-    u.uBake.value[2].set(...now.fill).multiplyScalar(s[2] * this.gain.sky);
-    u.uBake.value[3].copy(u.uLamp.value).multiplyScalar(s[3] * 3.4 * this.gain.lamps);
+    u.uBake.value[0].copy(u.uSunColor.value).scale(s[0] * (1 - m) * this.gain.sun);
+    u.uBake.value[1].copy(u.uSunColor.value).scale(s[1] * m * this.gain.sun);
+    u.uBake.value[2].set(...now.fill).scale(s[2] * this.gain.sky);
+    u.uBake.value[3].copy(u.uLamp.value).scale(s[3] * 3.4 * this.gain.lamps);
     return true;
   }
   get exposure() { return this.now.exposure; }

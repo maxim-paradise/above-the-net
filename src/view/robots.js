@@ -1,117 +1,82 @@
-// All robots in one draw call per level of detail. Every link is rigid, so a vertex needs a single
-// bone index; the 30 link transforms of each robot live in one small float texture.
-import * as T from 'three';
-import { LINKS } from '../rig.js';
+// All robots of one level of detail in one draw call. Every link is rigid, so a vertex needs a single bone;
+// the 30 link transforms of each robot live in one small float texture.
+import { LINKS, TORSO } from '../rig.js';
+import { asks, mesh, Reader } from './pack.js';
 
-const MIRROR = { leg: [1, 6, 6], arm: [16, 22, 7] }; // first, last left link and offset to the right one
+const MIRROR = [[1, 6, 6], [16, 22, 7]]; // first and last link on the left, and how far away the right one is
 
-export function decodeModel(meta, bytes) {
-  const at = (type, offset, count) => new type(bytes.buffer, bytes.byteOffset + offset, count);
-  return meta.lods.map((lod) => {
-    const n = lod.verts;
-    const pos = at(Int16Array, lod.pos, n * 3), nrm = at(Int8Array, lod.nrm, n * 3);
-    const tag = at(Uint8Array, lod.meta, n * 3);
-    const idx = at(lod.wide ? Uint32Array : Uint16Array, lod.idx, lod.tris * 3);
-    const offset = (link) => {
-      for (const [a, b, d] of Object.values(MIRROR)) if (link >= a && link <= b) return d;
-      return 0;
-    };
-    // Append mirrored copies of everything on the left side.
-    const twin = new Int32Array(n).fill(-1);
-    let total = n;
-    for (let i = 0; i < n; i++) if (offset(tag[i * 3])) twin[i] = total++;
-    const P = new Int16Array(total * 3), N = new Int8Array(total * 3), M = new Uint8Array(total * 4);
-    P.set(pos);
-    N.set(nrm);
-    for (let i = 0; i < n; i++) {
-      M.set([tag[i * 3], tag[i * 3 + 1], tag[i * 3 + 2], 0], i * 4);
-      const j = twin[i];
-      if (j < 0) continue;
-      P.set([pos[i * 3], -pos[i * 3 + 1], pos[i * 3 + 2]], j * 3);
-      N.set([nrm[i * 3], -nrm[i * 3 + 1], nrm[i * 3 + 2]], j * 3);
-      M.set([tag[i * 3] + offset(tag[i * 3]), tag[i * 3 + 1], tag[i * 3 + 2], 1], j * 4);
-    }
-    const faces = [];
-    for (let f = 0; f < idx.length; f += 3) {
-      const [a, b, c] = [idx[f], idx[f + 1], idx[f + 2]];
-      faces.push(a, b, c);
-      if (twin[a] >= 0) faces.push(twin[a], twin[c], twin[b]);
-    }
-    return { P, N, M, I: Uint32Array.from(faces) };
-  });
+/** Unpack one level of detail and add the right half of the robot. Twelve bytes per vertex: place, tag, normal, occlusion. */
+export function robotMesh(head, bytes, at) {
+  const { index, of, P, N, tags: [link, kind], soft: [ao] } = mesh(new Reader(bytes, asks(head), at), head), n = head.verts, twin = new Int32Array(n).fill(-1);
+  const step = (l) => { for (const [a, b, d] of MIRROR) if (l >= a && l <= b) return d; return 0; };
+  let total = n, faces = index.length;
+  for (let i = 0; i < n; i++) if (step(link[i])) twin[i] = total++;
+  for (let i = 0; i < index.length; i += 3) if (twin[index[i]] >= 0) faces += 3;
+  const data = new ArrayBuffer(total * 12), s = new Int16Array(data), b = new Int8Array(data), list = new (total > 65535 ? Uint32Array : Uint16Array)(faces);
+  const put = (v, i, side) => {
+    const p = of[i] * 3;
+    for (let c = 0; c < 3; c++) { const m = c === 1 && side ? -1 : 1; s[v * 6 + c] = Math.round(P[p + c] * head.grid) * m; b[v * 12 + 8 + c] = Math.round(N[i * 3 + c] * 127) * m; }
+    s[v * 6 + 3] = (link[i] + (side ? step(link[i]) : 0)) | (kind[i] << 5);
+    b[v * 12 + 11] = ao[i] >> 1;
+  };
+  for (let i = 0; i < n; i++) { put(i, i, 0); if (twin[i] >= 0) put(twin[i], i, 1); }
+  list.set(index);
+  for (let i = 0, k = index.length; i < index.length; i += 3) if (twin[index[i]] >= 0) { list[k++] = twin[index[i]]; list[k++] = twin[index[i + 2]]; list[k++] = twin[index[i + 1]]; }
+  return { data, index: list };
 }
 
 export const BONES = /* glsl */ `
-uniform highp sampler2D uBones;
+layout(location = 0) in ivec4 aP; // place, and link + 32 kind
+layout(location = 1) in vec4 aN;  // normal, occlusion
+uniform sampler2D uBones;
 uniform float uScale;
-attribute vec4 aTag;   // link, surface kind, occlusion, right side
-attribute float aBot;
-varying vec3 vLocal;
-varying float vAO;
-flat varying vec4 vTag; // link, kind, robot, side
-mat3 boneR; vec3 boneT; vec3 boneP;
+uniform int uBots[8];
+uniform mat4 uCam;
+mat3 boneR; vec3 boneT, boneP;
+int bot;
 void fetchBone() {
-  int y = int(aBot + .5), x = int(aTag.x + .5) * 3;
-  vec4 a = texelFetch(uBones, ivec2(x, y), 0), b = texelFetch(uBones, ivec2(x + 1, y), 0),
-       c = texelFetch(uBones, ivec2(x + 2, y), 0);
+  bot = uBots[gl_InstanceID];
+  int x = (aP.w & 31) * 3;
+  vec4 a = texelFetch(uBones, ivec2(x, bot), 0), b = texelFetch(uBones, ivec2(x + 1, bot), 0), c = texelFetch(uBones, ivec2(x + 2, bot), 0);
   boneR = mat3(a.x, b.x, c.x, a.y, b.y, c.y, a.z, b.z, c.z);
   boneT = vec3(a.w, b.w, c.w);
-  boneP = position * uScale;
-  vLocal = boneP;
-  vAO = aTag.z / 255.;
-  vTag = vec4(aTag.x, aTag.y, aBot, aTag.w);
+  boneP = vec3(aP.xyz) * uScale;
 }
 `;
 
-export function skinned(material, uniforms, patch) {
-  material.onBeforeCompile = (s) => {
-    Object.assign(s.uniforms, uniforms);
-    s.vertexShader = s.vertexShader
-      .replace('#include <common>', '#include <common>\n' + BONES)
-      .replace('#include <beginnormal_vertex>', 'fetchBone();\nvec3 objectNormal = boneR * normal;')
-      .replace('#include <begin_vertex>', (s.vertexShader.includes('beginnormal_vertex') &&
-        !s.vertexShader.includes('USE_DISPLACEMENTMAP') ? '' : 'fetchBone();\n') +
-        'vec3 transformed = boneR * boneP + boneT;');
-    patch?.(s);
-  };
-  material.customProgramCacheKey = () => material.type + (patch ? patch.name : '') + 'g1';
-  return material;
-}
-
 export class Crew {
-  constructor(meta, bytes, count) {
+  constructor(gl, meta, count) {
+    this.gl = gl;
     this.count = count;
     this.data = new Float32Array(LINKS * 3 * 4 * count);
-    this.bones = new T.DataTexture(this.data, LINKS * 3, count, T.RGBAFormat, T.FloatType);
-    this.bones.needsUpdate = true;
-    this.uniforms = { uBones: { value: this.bones }, uScale: { value: meta.scale } };
-    this.levels = decodeModel(meta, bytes).map((lod) => {
-      const g = new T.InstancedBufferGeometry();
-      g.setAttribute('position', new T.BufferAttribute(lod.P, 3, true));
-      g.setAttribute('normal', new T.BufferAttribute(lod.N, 3, true));
-      g.setAttribute('aTag', new T.BufferAttribute(lod.M, 4, false));
-      g.setIndex(new T.BufferAttribute(lod.I, 1));
-      const who = new T.InstancedBufferAttribute(new Float32Array(count), 1);
-      who.setUsage(T.DynamicDrawUsage);
-      for (let i = 0; i < count; i++) who.array[i] = i;
-      g.setAttribute('aBot', who);
-      g.instanceCount = count;
-      g.boundingSphere = new T.Sphere(new T.Vector3(), 1e3);
-      return g;
-    });
+    this.bones = gl.texture({ w: LINKS * 3, h: count, format: 'rgba32', filter: 'near', data: this.data });
+    this.uniforms = { uBones: { value: this.bones }, uScale: { value: meta.scale / 32767 } };
+    this.all = Int32Array.from({ length: count }, (_, i) => i);
+  }
+  level(head, bytes, at) {
+    const { data, index } = robotMesh(head, bytes, at);
+    return this.gl.geometry({ index, buffers: [{ data, stride: 12, at: [[0, 4, 'SHORT', 0, 'int'], [1, 4, 'BYTE', 8, true]] }] });
   }
   /** Copy a pose into the texture. */
-  write(i, pose) {
-    const { R, T: P } = pose, d = this.data;
-    let o = i * LINKS * 12;
-    for (let l = 0; l < LINKS; l++) {
-      for (let r = 0; r < 3; r++) {
-        d[o++] = R[l * 9 + r * 3]; d[o++] = R[l * 9 + r * 3 + 1]; d[o++] = R[l * 9 + r * 3 + 2];
-        d[o++] = P[l * 3 + r];
-      }
+  write(i, { R, T }) {
+    const d = this.data;
+    for (let l = 0, o = i * LINKS * 12; l < LINKS; l++) for (let r = 0; r < 3; r++, o += 4) {
+      const k = l * 9 + r * 3;
+      d[o] = R[k]; d[o + 1] = R[k + 1]; d[o + 2] = R[k + 2]; d[o + 3] = T[l * 3 + r];
     }
   }
-  commit() {
-    this.bones.needsUpdate = true;
+  /** Who is in the picture, and close enough to need the finer model? Fills two lists for uBots and returns their lengths. */
+  sort(camera, height, near, far) {
+    const v = camera.view.e, d = this.data, tan = Math.tan((camera.fov * Math.PI) / 360), wide = tan * camera.aspect;
+    let a = 0, b = 0;
+    for (let i = 0; i < this.count; i++) {
+      const o = (i * LINKS + TORSO) * 12, x = d[o + 3], y = d[o + 7], z = d[o + 11], r = 1.15;
+      const cx = v[0] * x + v[4] * y + v[8] * z + v[12], cy = v[1] * x + v[5] * y + v[9] * z + v[13], deep = -(v[2] * x + v[6] * y + v[10] * z + v[14]);
+      if (deep < -r || Math.abs(cx) > deep * wide + r * Math.sqrt(1 + wide * wide) || Math.abs(cy) > deep * tan + r * Math.sqrt(1 + tan * tan)) continue;
+      if (((deep - 0.5) * 2 * tan) / height < FINE) near[a++] = i; else far[b++] = i;
+    }
+    return [a, b];
   }
 }
+/** Below this many metres per pixel the finer model shows. */
+const FINE = 0.0016;

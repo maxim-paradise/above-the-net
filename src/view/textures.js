@@ -1,9 +1,8 @@
 // Everything that looks like a picture is painted at load time: noise, banners, the clock, the notice board.
-import * as T from 'three';
 import { random } from '../match/court.js';
 
 /** 256 x 256 tile: two soft clouds (r, b), fine grain (g) and streaks (a). Mean 0.5. */
-export function noiseTexture(n = 256) {
+export function noiseTexture(gl, n = 256) {
   const rng = random(11), out = new Uint8Array(n * n * 4);
   const cloud = (cells, octaves, px = 1, py = 1) => {
     const acc = new Float32Array(n * n);
@@ -25,14 +24,7 @@ export function noiseTexture(n = 256) {
   };
   const layers = [cloud(4, 6), cloud(64, 2), cloud(5, 5), cloud(2, 5, 1, 16)];
   layers.forEach((l, k) => { for (let i = 0; i < n * n; i++) out[i * 4 + k] = Math.max(0, Math.min(255, l[i] * 255)); });
-  const t = new T.DataTexture(out, n, n, T.RGBAFormat, T.UnsignedByteType);
-  t.wrapS = t.wrapT = T.RepeatWrapping;
-  t.minFilter = T.LinearMipmapLinearFilter;
-  t.magFilter = T.LinearFilter;
-  t.generateMipmaps = true;
-  t.anisotropy = 8;
-  t.needsUpdate = true;
-  return t;
+  return gl.texture({ w: n, h: n, format: 'rgba8', data: out, mips: true, wrap: true, aniso: 8 });
 }
 
 const paper = (c, x, y, w, h, tint, turn, fn) => {
@@ -51,7 +43,7 @@ const paper = (c, x, y, w, h, tint, turn, fn) => {
 };
 
 /** Five rows: banner on the shady side, banner on the sunny side, motto over the stage, clock, notice board. */
-export function signs(display = '400 100px "Dela", "Arial Black", sans-serif', text = '700 20px "Sofia", "Arial Narrow", sans-serif') {
+export function signs(gl, display = '400 100px "Dela", "Arial Black", sans-serif', text = '700 20px "Sofia", "Arial Narrow", sans-serif') {
   const W = 2048, H = 256, cv = document.createElement('canvas'), c = cv.getContext('2d'), rng = random(5);
   cv.width = W; cv.height = H * 5;
   const row = (k, fn) => { c.save(); c.translate(0, H * (4 - k)); c.beginPath(); c.rect(0, 0, W, H); c.clip(); fn(); c.restore(); };
@@ -121,10 +113,19 @@ export function signs(display = '400 100px "Dela", "Arial Black", sans-serif', t
       c.strokeStyle = '#d2431f'; c.setLineDash([8, 6]); c.beginPath(); c.moveTo(0.42 * w, 0.5 * h); c.quadraticCurveTo(0.6 * w, 0.0, 0.84 * w, 0.62 * h); c.stroke(); c.setLineDash([]);
     });
   });
-  const t = new T.CanvasTexture(cv);
-  t.colorSpace = T.SRGBColorSpace;
-  t.anisotropy = 8;
-  t.generateMipmaps = true;
-  t.minFilter = T.LinearMipmapLinearFilter;
-  return t;
+  return gl.texture({ w: W, h: H * 5, format: 'srgb8', image: cv, mips: true, aniso: 8 });
+}
+
+/** Numerals 0..9 in one row. */
+export function digits(gl, font = '400 200px "Dela", "Arial Black", sans-serif') {
+  const c = document.createElement('canvas'), W = 256, H = 256;
+  c.width = W * 10; c.height = H;
+  const g = c.getContext('2d');
+  g.fillStyle = '#000'; g.fillRect(0, 0, c.width, H);
+  g.fillStyle = '#fff'; g.font = font; g.textAlign = 'center'; g.textBaseline = 'alphabetic';
+  for (let i = 0; i < 10; i++) {
+    const m = g.measureText(i), h = m.actualBoundingBoxAscent + m.actualBoundingBoxDescent, w = m.actualBoundingBoxLeft + m.actualBoundingBoxRight;
+    g.save(); g.translate(W * (i + 0.5), H - 6); g.scale(Math.min((W * 0.76) / w, 1.25), (H - 12) / h); g.fillText(i, 0, -m.actualBoundingBoxDescent); g.restore();
+  }
+  return gl.texture({ w: W * 10, h: H, format: 'rgba8', image: c, mips: true, aniso: 8 });
 }

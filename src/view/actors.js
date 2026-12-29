@@ -1,34 +1,39 @@
 // Eight robots, three balls and a net, lit by the same evening as the room around them.
-import * as T from 'three';
+import gym from '../../gym/gym.json';
 import meta from '../../model/g1.json';
 import { LINKS, L_FOOT, R_FOOT, PELVIS, TORSO } from '../rig.js';
 import { NET, NET_DEEP, R, WIDE } from '../match/court.js';
+import { Vec } from './gl.js';
 import { BONES, Crew } from './robots.js';
 import { ENV, LIGHT } from './glsl.js';
-import { SEEN } from './world.js';
+import { SEES } from './stage.js';
+import { digits } from './textures.js';
 
+/** Two triangles, without any data. */
+export const QUAD = 'const vec2 QUAD[6] = vec2[6](vec2(-1., -1.), vec2(1., -1.), vec2(1., 1.), vec2(-1., -1.), vec2(1., 1.), vec2(-1., 1.));\n';
 const f = (x) => { const s = String(+x.toFixed(5)); return s.includes('.') ? s : s + '.'; };
 const LUMPS = [[L_FOOT, 0.09, 0.035, 0.02], [R_FOOT, 0.09, 0.035, 0.02], [4, 0.075, 0, 0], [10, 0.075, 0, 0], [PELVIS, 0.15, 0, 0], [TORSO, 0.2, 0, 0.18]];
-export const TEAM = [new T.Color(0.86, 0.165, 0.03), new T.Color(0.012, 0.095, 0.52)]; // linear: vermilion, cobalt
+export const TEAM = [new Vec(0.86, 0.165, 0.03), new Vec(0.012, 0.095, 0.52)]; // linear: vermilion, cobalt
 
 const ROBOT_V = BONES + /* glsl */ `
-uniform highp sampler2D uWho;
-varying vec3 vP, vN;
-flat varying vec4 vId, vFace;
+out vec3 vP, vN, vLocal;
+out float vAO;
+flat out ivec3 vTag; // link, kind, robot
 void main() {
   fetchBone();
   vP = boneR * boneP + boneT;
-  vN = boneR * normal;
-  int y = int(aBot + .5);
-  vId = texelFetch(uWho, ivec2(0, y), 0);
-  vFace = texelFetch(uWho, ivec2(1, y), 0);
-  gl_Position = projectionMatrix * viewMatrix * vec4(vP, 1.);
+  vN = boneR * aN.xyz;
+  vLocal = boneP;
+  vAO = aN.w;
+  vTag = ivec3(aP.w & 31, aP.w >> 5, bot);
+  gl_Position = uCam * vec4(vP, 1.);
 }`;
 
 const ROBOT_F = /* glsl */ `
-varying vec3 vP, vN, vLocal;
-varying float vAO;
-flat varying vec4 vTag, vId, vFace; // vId: team, number, sunlit floor nearby, glow; vFace: lids, gaze x, gaze y, mood
+in vec3 vP, vN, vLocal;
+in float vAO;
+flat in ivec3 vTag;
+uniform sampler2D uWho; // two texels per robot: team, number, sunlit floor nearby, glow; lids, gaze x, gaze y, mood
 uniform vec3 uTeam[2];
 uniform vec3 uLamp;
 uniform sampler2D uDigits, uFeet;
@@ -42,35 +47,38 @@ float number(vec2 q, float n) { // centred, height 1
 }
 float band(float x, float a, float b, float s) { return smoothstep(a - s, a + s, x) - smoothstep(b - s, b + s, x); }
 void main() {
+  vec4 vId = texelFetch(uWho, ivec2(0, vTag.z), 0);
   vec3 n = normalize(vN), v = normalize(uEye - vP), q = vLocal, team = uTeam[int(vId.x + .5)];
   if (dot(n, v) < 0.) n = -n;
-  float kind = vTag.y, link = vTag.x, s = length(fwidth(q)) * .6 + 1e-4, side = vTag.w > .5 ? -1. : 1.;
+  int kind = vTag.y, link = vTag.x;
+  float s = length(fwidth(q)) * .6 + 1e-4;
   vec3 white = vec3(.80, .785, .75), ink = vec3(.022, .023, .027);
   vec3 albedo = white, glow = vec3(0.);
   float rough = .36, gloss = .04, coat = 0.;
-  if (kind < .5) { // white shells, with a stripe in the team colour on shins, thighs and forearms
-    if (link == 4. || link == 10.) { // knee pads
+  if (kind == 0) { // white shells, with a stripe in the team colour on shins, thighs and forearms
+    if (link == 4 || link == 10) { // knee pads
       float pad = band(q.z, -.062, .034, s) * smoothstep(-.004, .012, q.x);
       albedo = mix(albedo, ink * 1.6, pad); rough = mix(rough, .75, pad);
       albedo = mix(albedo, team, band(q.z, -.205, -.190, s));
     }
-    if (link == 3. || link == 9.) albedo = mix(albedo, team, band(q.z, -.02, .0, s) );
-    if (link == 19. || link == 26.) albedo = mix(albedo, team, band(q.x, .055, .067, s));
-  } else if (kind < 1.5) { albedo = ink * 1.5; rough = .42; }
-  else if (kind < 2.5) { // the jersey
+    if (link == 3 || link == 9) albedo = mix(albedo, team, band(q.z, -.02, .0, s) );
+    if (link == 19 || link == 26) albedo = mix(albedo, team, band(q.x, .055, .067, s));
+  } else if (kind == 1) { albedo = ink * 1.5; rough = .42; }
+  else if (kind == 2) { // the jersey
     albedo = team; rough = .46;
     float back = step(q.x, 0.), m = back > .5 ? number(vec2(-q.y, q.z - .185) / .165, vId.y) : number(vec2(q.y, q.z - .155) / .085, vId.y);
     albedo = mix(albedo, vec3(.86, .83, .76), m);
     float hem = band(q.z, .035, .043, s) + band(q.z, .052, .056, s);
     albedo = mix(albedo, vec3(.86, .83, .76), hem * .9);
-  } else if (kind < 3.5) { albedo = ink * 1.2; rough = .3; }
-  else if (kind < 4.5) { albedo = ink * 1.9; rough = .6; }
-  else if (kind < 5.5) { // shoes: gum soles, white upper, team heel
+  } else if (kind == 3) { albedo = ink * 1.2; rough = .3; }
+  else if (kind == 4) { albedo = ink * 1.9; rough = .6; }
+  else if (kind == 5) { // shoes: gum soles, white upper, team heel
     albedo = mix(vec3(.45, .22, .09), white * .95, smoothstep(-.027, -.025, q.z));
     albedo = mix(albedo, team, smoothstep(-.012, -.016, q.x) * step(-.025, q.z));
     rough = .55;
-  } else if (kind < 6.5) { albedo = team; rough = .7; }
+  } else if (kind == 6) { albedo = team; rough = .7; }
   else { // visor: a dark mirror with two lights behind it
+    vec4 vFace = texelFetch(uWho, ivec2(1, vTag.z), 0);
     albedo = vec3(.006); rough = .07; coat = 1.;
     vec2 e = vec2(q.y, q.z - .428) - vFace.yz * vec2(.012, .010);
     float blink = max(vFace.x, .04), mood = vFace.w, d = 1.;
@@ -100,28 +108,29 @@ void main() {
   vec3 r = reflect(-v, n);
   col += envGloss(vP, r, rough) * (f0 * b.x + b.y) * ao * (coat > .5 ? 1.5 : 1.);
   if (sun > 0.) col += uSunColor * sun * ggx(n, v, uSun, max(rough, .12), f0);
-  gl_FragColor = vec4(min(col, 24.), vP.z / 9.);
+  outColor = vec4(min(col, 24.), vP.z / 9.);
 }`;
 
 const BALL_V = /* glsl */ `
+layout(location = 0) in vec3 aP;
 uniform vec4 uAt[3], uTurn[3], uFlat[3];
-attribute float aBall;
-varying vec3 vP, vN, vLocal;
+uniform mat4 uCam;
+out vec3 vP, vN, vLocal;
 vec3 spin(vec4 q, vec3 v) { return v + 2. * cross(q.xyz, cross(q.xyz, v) + q.w * v); }
 void main() {
-  int i = int(aBall + .5);
-  vLocal = position;
-  vN = spin(uTurn[i], position);
+  int i = gl_InstanceID;
+  vLocal = aP;
+  vN = spin(uTurn[i], aP);
   // Under a push the near side goes flat, the rest bulges, and the ball moves in by as much as its skin gives.
   vec3 to = uFlat[i].xyz, p = vN;
   float deep = uFlat[i].w, h = dot(vN, to), low = deep - 1.;
   p = (vN - to * h) * (1. + .32 * deep) + to * (max(h, low) - deep);
   vN = normalize(mix(vN, -to, smoothstep(-.03, .1, low - h) * step(1e-4, deep)));
   vP = uAt[i].xyz + p * uAt[i].w;
-  gl_Position = projectionMatrix * viewMatrix * vec4(vP, 1.);
+  gl_Position = uCam * vec4(vP, 1.);
 }`;
 const BALL_F = /* glsl */ `
-varying vec3 vP, vN, vLocal;
+in vec3 vP, vN, vLocal;
 uniform vec3 uLamp;
 void main() {
   vec3 d = normalize(vLocal), a = abs(d), n = normalize(vN), v = normalize(uEye - vP);
@@ -143,23 +152,25 @@ void main() {
   vec2 b = envBrdf(.45, nv);
   col += envGloss(vP, reflect(-v, n), .45) * (.04 * b.x + b.y);
   if (sun > 0.) col += uSunColor * sun * ggx(n, v, uSun, .45, vec3(.04));
-  gl_FragColor = vec4(min(col, 24.), vP.z / 9.);
+  outColor = vec4(min(col, 24.), vP.z / 9.);
 }`;
 
 const NET_V = /* glsl */ `
-attribute float aPush;
-attribute vec2 aSlope;
-varying vec3 vP, vN;
-varying vec2 vAt;
+layout(location = 0) in vec2 aAt;
+layout(location = 1) in float aPush;
+layout(location = 2) in vec2 aSlope;
+uniform mat4 uCam;
+out vec3 vP, vN;
+out vec2 vAt;
 void main() {
-  vP = vec3(aPush, position.y, position.z);
-  vAt = position.yz;
+  vP = vec3(aPush, aAt);
+  vAt = aAt;
   vN = normalize(vec3(1., -aSlope));
-  gl_Position = projectionMatrix * viewMatrix * vec4(vP, 1.);
+  gl_Position = uCam * vec4(vP, 1.);
 }`;
 const NET_F = /* glsl */ `
-varying vec3 vP, vN;
-varying vec2 vAt;
+in vec3 vP, vN;
+in vec2 vAt;
 uniform vec3 uLamp;
 void main() {
   vec2 q = vAt, s = max(fwidth(q), vec2(.0006));
@@ -178,10 +189,10 @@ void main() {
   float nl = dot(n, uSun), lit = nl > 0. ? nl : -nl * .45; // canvas glows when the sun is behind it
   vec3 soft = (envLight(n) + envLight(-n)) * .5 + uLamp * .11;
   vec3 col = albedo * (soft * 1.1 + uSunColor * sun * lit / PI);
-  gl_FragColor = vec4(min(col, 24.), a);
+  outColor = vec4(min(col, 24.), a);
 }`;
 const ROD_F = /* glsl */ `
-varying vec3 vP, vN;
+in vec3 vP, vN;
 uniform vec3 uLamp;
 void main() {
   vec3 n = normalize(vN), v = normalize(uEye - vP);
@@ -189,25 +200,21 @@ void main() {
   vec3 albedo = mix(vec3(.82, .79, .72), vec3(.70, .03, .02), k);
   float nl = max(dot(n, uSun), 0.), sun = nl > 0. ? sunbeam(vP, .015) * shadowNear(vP, n) : 0.;
   vec3 col = albedo * (envLight(n) + uLamp * .1 + uSunColor * sun * nl / PI) + envGloss(vP, reflect(-v, n), .3) * .04;
-  gl_FragColor = vec4(min(col, 24.), vP.z / 9.);
+  outColor = vec4(min(col, 24.), vP.z / 9.);
 }`;
 
 /** The net is a membrane under tension: it bulges where something pushes and rings afterwards. */
 class Net {
-  constructor(uniforms) {
+  constructor(gl, uniforms) {
     const NY = (this.ny = 61), NZ = (this.nz = 8), W = 3.02, n = NY * NZ;
     this.w = W;
     this.x = new Float32Array(n); this.v = new Float32Array(n);
-    const p = new Float32Array(n * 3), I = [];
-    for (let j = 0; j < NZ; j++) for (let i = 0; i < NY; i++) p.set([0, -W + (2 * W * i) / (NY - 1), NET - NET_DEEP + ((NET_DEEP + 0.02) * j) / (NZ - 1)], (j * NY + i) * 3);
+    const p = new Float32Array(n * 2), I = [];
+    for (let j = 0; j < NZ; j++) for (let i = 0; i < NY; i++) p.set([-W + (2 * W * i) / (NY - 1), NET - NET_DEEP + ((NET_DEEP + 0.02) * j) / (NZ - 1)], (j * NY + i) * 2);
     for (let j = 0; j < NZ - 1; j++) for (let i = 0; i < NY - 1; i++) { const a = j * NY + i; I.push(a, a + 1, a + NY, a + 1, a + NY + 1, a + NY); }
-    const g = new T.BufferGeometry();
-    g.setAttribute('position', new T.BufferAttribute(p, 3));
-    g.setAttribute('aPush', (this.push = new T.BufferAttribute(this.x, 1).setUsage(T.DynamicDrawUsage)));
-    g.setAttribute('aSlope', (this.slope = new T.BufferAttribute(new Float32Array(n * 2), 2).setUsage(T.DynamicDrawUsage)));
-    g.setIndex(I);
-    this.mesh = new T.Mesh(g, new T.ShaderMaterial({ vertexShader: NET_V, fragmentShader: LIGHT + ENV + NET_F, uniforms, transparent: true, depthWrite: false, side: T.DoubleSide }));
-    this.mesh.frustumCulled = false;
+    this.slope = new Float32Array(n * 2);
+    this.geometry = gl.geometry({ index: Uint16Array.from(I), buffers: [{ data: p, at: [[0, 2, 'FLOAT']] }, { data: this.x, live: true, at: [[1, 1, 'FLOAT']] }, { data: this.slope, live: true, at: [[2, 2, 'FLOAT']] }] });
+    this.mesh = { geometry: this.geometry, program: gl.program(NET_V, LIGHT + ENV + NET_F), uniforms, blend: 'mix', write: false, cull: false, order: 10, sees: SEES.camera | SEES.mirror };
     this.energy = 0;
   }
   /** Something hit the net at (y, z) with speed s along x. */
@@ -243,32 +250,32 @@ class Net {
       }
     }
     this.energy = e / x.length;
-    const s = this.slope.array;
+    const s = this.slope;
     for (let j = 0; j < nz; j++) for (let i = 0; i < ny; i++) {
       const a = j * ny + i;
       s[a * 2] = (x[j * ny + Math.min(ny - 1, i + 1)] - x[j * ny + Math.max(0, i - 1)]) / (2 * hy);
       s[a * 2 + 1] = (x[Math.min(nz - 1, j + 1) * ny + i] - x[Math.max(0, j - 1) * ny + i]) / (2 * hz);
     }
-    this.push.needsUpdate = this.slope.needsUpdate = true;
+    this.geometry.send(1, 2);
   }
 }
 
 /** Shade that bodies leave on the boards below them: each quad sums a few spheres. */
-const SHADE_V = /* glsl */ `
-attribute float aBot;
-uniform highp sampler2D uLumps;
-varying vec2 vXY;
-flat varying int vRow;
+const SHADE_V = QUAD + /* glsl */ `
+uniform sampler2D uLumps;
+uniform mat4 uCam;
+out vec2 vXY;
+flat out int vRow;
 void main() {
-  vRow = int(aBot + .5);
+  vRow = gl_InstanceID;
   vec4 c = texelFetch(uLumps, ivec2(6, vRow), 0);
-  vXY = c.xy + position.xy * c.z;
-  gl_Position = projectionMatrix * viewMatrix * vec4(vXY, 0., 1.);
+  vXY = c.xy + QUAD[gl_VertexID] * c.z;
+  gl_Position = uCam * vec4(vXY, 0., 1.);
 }`;
 const SHADE_F = /* glsl */ `
-uniform highp sampler2D uLumps;
-varying vec2 vXY;
-flat varying int vRow;
+uniform sampler2D uLumps;
+in vec2 vXY;
+flat in int vRow;
 void main() {
   float open = 1.;
   for (int i = 0; i < 6; i++) {
@@ -277,14 +284,15 @@ void main() {
     float h = max(s.z, .02), d2 = dot(vXY - s.xy, vXY - s.xy) + h * h;
     open *= 1. - min(s.w * s.w * h / (d2 * sqrt(d2)), .82);
   }
-  gl_FragColor = vec4(vec3(open), 1.);
+  outColor = vec4(vec3(open), 1.);
 }`;
 
 const DUST_V = /* glsl */ `
-attribute vec4 aSeed;
+layout(location = 0) in vec4 aSeed;
+uniform mat4 uCam;
 uniform float uPixels, uDustTime;
 uniform vec4 uGust; // a puff of air: position, strength
-varying float vLit;
+out float vLit;
 void main() {
   vec3 q = aSeed.xyz, box = vec3(16., 11., 4.6);
   q += vec3(.013, -.006, -.0035) * uDustTime * (.5 + aSeed.w) + .02 * sin(vec3(1.3, 1.7, 1.1) * uDustTime * (.12 + .1 * aSeed.w) + aSeed.wxy * 40.);
@@ -295,88 +303,89 @@ void main() {
   if (l > 0.) l *= shadowTap(p);
   float d = length(uEye - p);
   vLit = l * smoothstep(.5, 1.6, d) * (.35 + .65 * aSeed.w);
-  gl_Position = projectionMatrix * viewMatrix * vec4(p, 1.);
+  gl_Position = uCam * vec4(p, 1.);
   gl_PointSize = clamp(uPixels * (.0035 + .004 * aSeed.w) / d, 1.2, 9.);
   if (vLit < .01) gl_Position = vec4(2., 2., 2., 1.);
 }`;
 const DUST_F = /* glsl */ `
-varying float vLit;
+in float vLit;
 void main() {
   float r = length(gl_PointCoord - .5) * 2.;
-  gl_FragColor = vec4(uSunColor * (vLit * .055 * smoothstep(1., .2, r)), 0.);
+  outColor = vec4(uSunColor * (vLit * .055 * smoothstep(1., .2, r)), 0.);
 }`;
 
+/** A ball with evenly spread corners: every face of an icosahedron cut into n x n and blown up. */
+function sphere(n = 13) {
+  const g = (1 + Math.sqrt(5)) / 2, V = [[-1, g, 0], [1, g, 0], [-1, -g, 0], [1, -g, 0], [0, -1, g], [0, 1, g], [0, -1, -g], [0, 1, -g], [g, 0, -1], [g, 0, 1], [-g, 0, -1], [-g, 0, 1]];
+  const F = [0, 11, 5, 0, 5, 1, 0, 1, 7, 0, 7, 10, 0, 10, 11, 1, 5, 9, 5, 11, 4, 11, 10, 2, 10, 7, 6, 7, 1, 8, 3, 9, 4, 3, 4, 2, 3, 2, 6, 3, 6, 8, 3, 8, 9, 4, 9, 5, 2, 4, 11, 6, 2, 10, 8, 6, 7, 9, 8, 1], P = [], I = [];
+  for (let f = 0; f < 60; f += 3) {
+    const [a, b, c] = [V[F[f]], V[F[f + 1]], V[F[f + 2]]], at = P.length / 3, row = (i) => at + i * (n + 1) - (i * (i - 1)) / 2;
+    for (let i = 0; i <= n; i++) for (let j = 0; j <= n - i; j++) { const p = a.map((x, k) => (x * (n - i - j) + b[k] * j + c[k] * i) / n), l = Math.hypot(...p); P.push(...p.map((x) => x / l)); }
+    for (let i = 0; i < n; i++) for (let j = 0; j < n - i; j++) { I.push(row(i) + j, row(i) + j + 1, row(i + 1) + j); if (j < n - i - 1) I.push(row(i) + j + 1, row(i + 1) + j + 1, row(i + 1) + j); }
+  }
+  return { index: Uint16Array.from(I), buffers: [{ data: Float32Array.from(P), at: [[0, 3, 'FLOAT']] }] };
+}
+/** The two antennas. */
+function rods(r = 0.006, tall = 1.12, n = 8) {
+  const P = [], N = [], I = [];
+  for (const s of [1, -1]) for (let i = 0; i <= n; i++) {
+    const a = (i / n) * 2 * Math.PI, x = Math.cos(a), y = Math.sin(a), k = P.length / 3;
+    for (const z of [0, tall]) { P.push(r * x, s * (WIDE + 0.02) + r * y, NET - NET_DEEP + z); N.push(x, y, 0); }
+    if (i < n) I.push(k, k + 2, k + 1, k + 2, k + 3, k + 1);
+  }
+  return { index: Uint16Array.from(I), buffers: [{ data: Float32Array.from(P), at: [[0, 3, 'FLOAT']] }, { data: Float32Array.from(N), at: [[1, 3, 'FLOAT']] }] };
+}
+
 export class Actors {
-  constructor(world, bytes, count = 8) {
-    const { shared, scene, shadows, marks, quality } = world, uniforms = Object.create(null);
+  constructor(world, count = 8) {
+    const { gl, shared, shadows, marks, quality } = world, box = (value) => ({ value });
     this.world = world;
     this.count = count;
-    this.crew = new Crew(meta, bytes, count);
+    this.crew = new Crew(gl, meta, count);
     this.who = new Float32Array(count * 2 * 4);
-    this.whoTexture = new T.DataTexture(this.who, 2, count, T.RGBAFormat, T.FloatType);
+    this.whoTexture = gl.texture({ w: 2, h: count, format: 'rgba32', filter: 'near', data: this.who });
     this.lumps = new Float32Array((count + 3) * 7 * 4);
-    this.lumpTexture = new T.DataTexture(this.lumps, 7, count + 3, T.RGBAFormat, T.FloatType);
-    Object.assign(uniforms, this.crew.uniforms, shared, { uWho: { value: this.whoTexture }, uTeam: { value: TEAM.map((c) => new T.Vector3(c.r, c.g, c.b)) }, uDigits: { value: digits() } });
-    this.uniforms = uniforms;
-    const paint = new T.ShaderMaterial({ vertexShader: ROBOT_V, fragmentShader: LIGHT + ENV + ROBOT_F, uniforms, side: T.DoubleSide });
-    const dark = new T.ShaderMaterial({
-      vertexShader: BONES + 'void main() { fetchBone(); gl_Position = projectionMatrix * viewMatrix * vec4(boneR * boneP + boneT, 1.); }',
-      fragmentShader: 'void main() { gl_FragColor = vec4(gl_FragCoord.z); }', uniforms: this.crew.uniforms, side: T.DoubleSide, polygonOffset: true, polygonOffsetFactor: 1.5, polygonOffsetUnits: 3,
-    });
-    const add = (where, mesh, layer) => { mesh.frustumCulled = false; mesh.matrixAutoUpdate = false; if (layer !== undefined) mesh.layers.set(layer); where.add(mesh); return mesh; };
-    const [near, far] = quality.lods;
-    this.robots = add(scene, new T.Mesh(this.crew.levels[near], paint), SEEN.camera);
-    add(scene, new T.Mesh(this.crew.levels[Math.min(2, far + 1)], paint), SEEN.mirror);
-    add(shadows, new T.Mesh(this.crew.levels[far], dark));
+    this.lumpTexture = gl.texture({ w: 7, h: count + 3, format: 'rgba32', filter: 'near', data: this.lumps });
+    const uniforms = (this.uniforms = { ...this.crew.uniforms, ...shared, uWho: box(this.whoTexture), uTeam: box(TEAM), uDigits: box(null) });
+    const paint = gl.program(ROBOT_V, LIGHT + ENV + ROBOT_F), dark = gl.program(BONES + 'void main() { fetchBone(); gl_Position = uCam * vec4(boneR * boneP + boneT, 1.); }', 'void main() {}');
+    const robots = (program, more) => ({ program, uniforms: { ...uniforms, uBots: box(Int32Array.from(this.crew.all)) }, copies: count, cull: false, ...more });
+    this.near = robots(paint, { sees: SEES.camera, order: -3 });
+    this.far = robots(paint, { sees: SEES.camera, order: -2 });
+    this.image = robots(paint, { sees: SEES.mirror, order: -2 });
+    this.shadow = robots(dark, { offset: true });
 
     // Balls.
-    const ball = new T.InstancedBufferGeometry(), sphere = new T.IcosahedronGeometry(1, 12);
-    ball.setAttribute('position', sphere.attributes.position);
-    ball.setAttribute('aBall', new T.InstancedBufferAttribute(new Float32Array([0, 1, 2]), 1));
-    ball.instanceCount = 3;
-    this.at = [0, 1, 2].map(() => new T.Vector4(0, 0, -5, R));
-    this.turn = [0, 1, 2].map(() => new T.Vector4(0, 0, 0, 1));
-    this.flat = [0, 1, 2].map(() => new T.Vector4(0, 0, 1, 0));
-    const balls = Object.assign(Object.create(null), shared, { uAt: { value: this.at }, uTurn: { value: this.turn }, uFlat: { value: this.flat } });
-    const m = add(scene, new T.Mesh(ball, new T.ShaderMaterial({ vertexShader: BALL_V, fragmentShader: LIGHT + ENV + BALL_F, uniforms: balls })), SEEN.camera);
-    m.layers.enable(SEEN.mirror);
-    add(shadows, new T.Mesh(ball, new T.ShaderMaterial({ vertexShader: BALL_V, fragmentShader: 'varying vec3 vP, vN, vLocal; void main() { gl_FragColor = vec4(gl_FragCoord.z); }', uniforms: balls, polygonOffset: true, polygonOffsetFactor: 1.5, polygonOffsetUnits: 3 })));
+    const ball = gl.geometry(sphere());
+    this.at = [0, 1, 2].map(() => new Vec(0, 0, -5, R));
+    this.turn = [0, 1, 2].map(() => new Vec(0, 0, 0, 1));
+    this.flat = [0, 1, 2].map(() => new Vec(0, 0, 1, 0));
+    const balls = { ...shared, uAt: box(this.at), uTurn: box(this.turn), uFlat: box(this.flat) };
+    world.add({ geometry: ball, copies: 3, program: gl.program(BALL_V, LIGHT + ENV + BALL_F), uniforms: balls, sees: SEES.camera | SEES.mirror, order: -1 });
+    shadows.push({ geometry: ball, copies: 3, program: gl.program(BALL_V, 'void main() {}'), uniforms: balls, offset: true });
 
     // Net, its cable for the shadow map, antennas.
-    this.net = new Net(Object.assign(Object.create(null), shared));
-    this.net.mesh.layers.set(SEEN.camera);
-    this.net.mesh.layers.enable(SEEN.mirror);
-    this.net.mesh.renderOrder = 10;
-    scene.add(this.net.mesh);
-    const tape = new T.Mesh(new T.BoxGeometry(0.012, 6.1, 0.06), world.shadowMaterial());
-    tape.position.set(0, 0, NET - 0.012);
-    shadows.add(tape);
-    const rod = new T.CylinderGeometry(0.006, 0.006, 1.12, 8);
-    rod.rotateX(Math.PI / 2);
-    const rods = new T.ShaderMaterial({ vertexShader: 'varying vec3 vP, vN; void main() { vP = (modelMatrix * vec4(position, 1.)).xyz; vN = normal; gl_Position = projectionMatrix * viewMatrix * vec4(vP, 1.); }', fragmentShader: LIGHT + ENV + ROD_F, uniforms: Object.assign(Object.create(null), shared) });
-    for (const s of [1, -1]) {
-      const r = new T.Mesh(rod, rods);
-      r.position.set(0, s * (WIDE + 0.02), NET - NET_DEEP + 0.56);
-      r.layers.set(SEEN.camera); r.layers.enable(SEEN.mirror);
-      scene.add(r);
-    }
+    this.net = new Net(gl, shared);
+    const k = 32767 / gym.size, tape = [];
+    for (let i = 0; i < 8; i++) tape.push((i & 1 ? 0.006 : -0.006) * k, (i & 2 ? 3.05 : -3.05) * k, (NET - 0.012 + (i & 4 ? 0.03 : -0.03)) * k, 0);
+    shadows.push({ ...world.stage.casters, geometry: gl.geometry({ index: Uint16Array.of(0, 2, 1, 1, 2, 3, 4, 5, 6, 5, 7, 6, 0, 1, 4, 1, 5, 4, 2, 6, 3, 3, 6, 7, 0, 4, 2, 2, 4, 6, 1, 3, 5, 3, 7, 5), buffers: [{ data: Int16Array.from(tape), at: [[0, 4, 'SHORT', 0, 'int']] }] }) });
+    world.add(this.net.mesh, { geometry: gl.geometry(rods()), program: gl.program('layout(location = 0) in vec3 aP; layout(location = 1) in vec3 aN; uniform mat4 uCam; out vec3 vP, vN; void main() { vP = aP; vN = aN; gl_Position = uCam * vec4(vP, 1.); }', LIGHT + ENV + ROD_F), uniforms: shared, sees: SEES.camera | SEES.mirror, order: -1 });
 
     // Shade on the floor.
-    const quad = new T.InstancedBufferGeometry();
-    quad.setAttribute('position', new T.BufferAttribute(new Float32Array([-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0]), 3));
-    quad.setIndex([0, 1, 2, 0, 2, 3]);
-    quad.setAttribute('aBot', new T.InstancedBufferAttribute(Float32Array.from({ length: count + 3 }, (_, i) => i), 1));
-    quad.instanceCount = count + 3;
-    add(marks, new T.Mesh(quad, new T.ShaderMaterial({ vertexShader: SHADE_V, fragmentShader: SHADE_F, uniforms: { uLumps: { value: this.lumpTexture } }, transparent: true, depthTest: false, depthWrite: false,
-      blending: T.CustomBlending, blendEquation: T.AddEquation, blendSrc: T.ZeroFactor, blendDst: T.SrcColorFactor })));
+    marks.push({ geometry: gl.nothing, range: [0, 6], copies: count + 3, program: gl.program(SHADE_V, SHADE_F), uniforms: { uLumps: box(this.lumpTexture) }, blend: 'shade', test: false, write: false });
 
     // Dust in the sun.
-    const dust = new T.BufferGeometry(), seeds = Float32Array.from({ length: quality.dust * 4 }, () => Math.random());
-    dust.setAttribute('position', new T.BufferAttribute(new Float32Array(quality.dust * 3), 3));
-    dust.setAttribute('aSeed', new T.BufferAttribute(seeds, 4));
-    this.dust = add(scene, new T.Points(dust, new T.ShaderMaterial({ vertexShader: LIGHT + DUST_V, fragmentShader: LIGHT + DUST_F, uniforms: Object.assign(Object.create(null), shared, { uPixels: { value: 900 }, uDustTime: { value: 0 }, uGust: { value: new T.Vector4() } }),
-      transparent: true, depthWrite: false, blending: T.CustomBlending, blendSrc: T.OneFactor, blendDst: T.OneFactor, blendSrcAlpha: T.ZeroFactor, blendDstAlpha: T.OneFactor })), SEEN.camera);
-    this.dust.renderOrder = 20;
+    const dust = gl.geometry({ buffers: [{ data: Float32Array.from({ length: quality.dust * 4 }, () => Math.random()), at: [[0, 4, 'FLOAT']] }] });
+    this.dust = { geometry: dust, points: true, range: [0, quality.dust], program: gl.program(LIGHT + DUST_V, LIGHT + DUST_F), uniforms: { ...shared, uPixels: box(900), uDustTime: box(0), uGust: box(new Vec()) }, blend: 'add', write: false, sees: SEES.camera, order: 20 };
+    world.add(this.dust);
+  }
+  /** The models have arrived: `at` tells where each level of detail starts in its file. */
+  load(files) {
+    const { world, crew } = this, [near, far] = world.quality.lods, made = [];
+    const level = (i) => (made[i] ??= crew.level(meta.lods[i], files[meta.lods[i].file], meta.lods[i].at));
+    this.near.geometry = level(near); this.far.geometry = this.shadow.geometry = level(far); this.image.geometry = level(Math.min(2, far + 1));
+    this.uniforms.uDigits.value = digits(world.gl);
+    world.add(this.near, this.far, this.image);
+    world.shadows.push(this.shadow);
   }
   /** Copy one robot from its pose. */
   robot(i, pose, who, face) { this.crew.write(i, pose); this.dress(i, who, face); }
@@ -419,30 +428,12 @@ export class Actors {
     l.set([p[0], p[1], p[2] < 2.4 ? 0.9 : 0, 0], k + 24);
   }
   update(dt, t) {
-    this.crew.commit();
-    this.whoTexture.needsUpdate = this.lumpTexture.needsUpdate = true;
+    this.crew.bones.send(); this.whoTexture.send(); this.lumpTexture.send();
     this.net.update(dt, this.at.map((v) => [v.x, v.y, v.z]));
-    const u = this.dust.material.uniforms;
+    const u = this.dust.uniforms;
     u.uDustTime.value = t;
-    u.uPixels.value = this.world.post.main.height * 1.6;
+    u.uPixels.value = this.world.post.main.h * 1.6;
     u.uGust.value.w *= Math.exp(-dt * 1.2);
   }
-  gust(x, y, z, s) { this.dust.material.uniforms.uGust.value.set(x, y, z, s); }
+  gust(x, y, z, s) { this.dust.uniforms.uGust.value.set(x, y, z, s); }
 }
-
-/** Numerals 0..9 in one row. */
-function digits(font = '400 200px "Dela", "Arial Black", sans-serif') {
-  const c = document.createElement('canvas'), W = 256, H = 256;
-  c.width = W * 10; c.height = H;
-  const g = c.getContext('2d');
-  g.fillStyle = '#000'; g.fillRect(0, 0, c.width, H);
-  g.fillStyle = '#fff'; g.font = font; g.textAlign = 'center'; g.textBaseline = 'alphabetic';
-  for (let i = 0; i < 10; i++) {
-    const m = g.measureText(i), h = m.actualBoundingBoxAscent + m.actualBoundingBoxDescent, w = m.actualBoundingBoxLeft + m.actualBoundingBoxRight;
-    g.save(); g.translate(W * (i + 0.5), H - 6); g.scale(Math.min((W * 0.76) / w, 1.25), (H - 12) / h); g.fillText(i, 0, -m.actualBoundingBoxDescent); g.restore();
-  }
-  const t = new T.CanvasTexture(c);
-  t.generateMipmaps = true; t.minFilter = T.LinearMipmapLinearFilter; t.anisotropy = 8;
-  return t;
-}
-export { digits };

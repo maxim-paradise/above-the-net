@@ -1,34 +1,42 @@
 // The gym: baked bounce light per vertex, sunlight through the windows computed per pixel, a varnished
 // floor that mirrors everything above it.
-import * as T from 'three';
 import gym from '../../gym/gym.json';
 import { HALF, NET, NET_DEEP, WIDE } from '../match/court.js';
 import { ENV, LIGHT, ROOM } from './glsl.js';
+import { Vec } from './gl.js';
+import { asks, mesh, Reader } from './pack.js';
+import { SCREEN } from './post.js';
 
 const f = (x) => { const s = String(+x.toFixed(5)); return s.includes('.') ? s : s + '.'; };
 const id = Object.fromEntries(gym.materials.map((m, i) => [m[0], i]));
 
 const VERTEX = /* glsl */ `
-attribute vec3 aGold, aLow, aSky, aLamp;
-attribute float aMat;
+layout(location = 0) in ivec4 aP;      // place, material
+layout(location = 1) in vec3 aN;
+layout(location = 2) in vec2 aUv;
+layout(location = 3) in vec4 aL0;       // gold, low, sky, lamps: square roots, three colours each
+layout(location = 4) in vec4 aL1;
+layout(location = 5) in vec4 aL2;
 uniform vec3 uBake[4];
-varying vec3 vP, vN, vLight;
-varying vec2 vUv;
-flat varying int vMat;
+uniform mat4 uCam;
+out vec3 vP, vN, vLight;
+out vec2 vUv;
+flat out int vMat;
 void main() {
-  vP = position * ${f(gym.size)};
-  vN = normal;
-  vUv = uv;
-  vMat = int(aMat + .5);
-  vLight = aGold * aGold * uBake[0] + aLow * aLow * uBake[1] + aSky * aSky * uBake[2] + aLamp * aLamp * uBake[3];
-  gl_Position = projectionMatrix * viewMatrix * vec4(vP, 1.);
+  vP = vec3(aP.xyz) * ${(gym.size / 32767).toExponential(8)};
+  vN = aN;
+  vUv = aUv;
+  vMat = aP.w;
+  vec4 a = aL0 * aL0, b = aL1 * aL1, c = aL2 * aL2;
+  vLight = a.rgb * uBake[0] + vec3(a.a, b.rg) * uBake[1] + vec3(b.ba, c.r) * uBake[2] + c.gba * uBake[3];
+  gl_Position = uCam * vec4(vP, 1.);
 }`;
 
 // ---------------------------------------------------------------- floor
 /** Boards, old lines of other sports, scuffs. Painted once into a texture: rgb = sqrt(albedo), a = roughness. */
 const PAINT = /* glsl */ `
 uniform sampler2D uNoise;
-varying vec2 vUv;
+in vec2 vUv;
 float hash(vec2 p) { vec3 q = fract(vec3(p.xyx) * .1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
 float box(vec2 p, vec2 h, float r, float s) { vec2 d = abs(p) - h; float k = max(d.x, d.y); return 1. - smoothstep(r - s, r + s, abs(k)); }
 float ring(vec2 p, float R, float r, float s) { return 1. - smoothstep(r - s, r + s, abs(length(p) - R)); }
@@ -57,12 +65,12 @@ void main() {
   float play = exp(-pow(max(length(p / vec2(5.2, 3.2)) - .55, 0.) * 1.6, 2.));
   col *= 1. - .14 * min(scuff, 1.) * play;
   float rough = .17 + .10 * b.b + .09 * play * smoothstep(.35, .7, texture(uNoise, p * .27).r) + .10 * min(scuff, 1.) + .05 * (h - .5);
-  gl_FragColor = vec4(sqrt(col), clamp(rough, .08, .6));
+  outColor = vec4(sqrt(col), clamp(rough, .08, .6));
 }`;
 
 const FLOOR = /* glsl */ `
-varying vec3 vP, vN, vLight;
-flat varying int vMat;
+in vec3 vP, vN, vLight;
+flat in int vMat;
 uniform sampler2D uWood, uMirror, uFeet;
 uniform mat4 uMirrorMat;
 uniform vec3 uLamp;
@@ -122,14 +130,14 @@ void main() {
   col += uSunColor * sun * uSun.z * (.04 + .96 * pow(1. - sat(dot(v, h)), 5.)) * min(a2 / (PI * d * d), 40.) * (.5 / mix(2. * uSun.z * nv, uSun.z + nv, al));
   float puff = length(p.xy - uPuff.xy) / max(uPuff.z, 1e-3);
   col += uPuff.w * exp(-pow((puff - 1.) * 5., 2.)) * vec3(1., .85, .6);
-  gl_FragColor = vec4(min(col, 24.), p.z / 9.);
+  outColor = vec4(min(col, 24.), p.z / 9.);
 }`;
 
 // ---------------------------------------------------------------- everything else
 const WALLS = /* glsl */ `
-varying vec3 vP, vN, vLight;
-varying vec2 vUv;
-flat varying int vMat;
+in vec3 vP, vN, vLight;
+in vec2 vUv;
+flat in int vMat;
 uniform vec4 uAlbedo[${gym.materials.length}];
 uniform sampler2D uSigns, uFeet;
 uniform float uLampOn[10], uClock, uPlain;
@@ -207,71 +215,71 @@ void main() {
     if (rough < .8) col += envGloss(p, r, rough) * (f0 * b.x + b.y) * sat(lum * 7. + .25);
     if (sun > 0. && nl > 0.) col += uSunColor * sun * ggx(n, v, uSun, max(rough, .2), f0);
   } else col += metal * albedo * light;
-  gl_FragColor = vec4(min(col, 24.), p.z / 9.);
+  outColor = vec4(min(col, 24.), p.z / 9.);
 }`;
 
 const SKY_V = /* glsl */ `
-uniform mat4 uUnproject;
-varying vec3 vDir;
+uniform mat4 uBack;
+out vec3 vDir;
 void main() {
-  vec4 a = uUnproject * vec4(position.xy, 1., 1.), b = uUnproject * vec4(position.xy, -1., 1.);
+  vec2 q = vec2(gl_VertexID & 1, gl_VertexID >> 1) * 4. - 1.;
+  vec4 a = uBack * vec4(q, 1., 1.), b = uBack * vec4(q, -1., 1.);
   vDir = a.xyz / a.w - b.xyz / b.w;
-  gl_Position = vec4(position.xy, .999999, 1.);
+  gl_Position = vec4(q, .999999, 1.);
 }`;
 const SKY_F = /* glsl */ `
-varying vec3 vDir;
+in vec3 vDir;
 void main() {
   vec3 d = normalize(vDir);
   // Outside is only seen through the windows, never through a crack between two walls.
   vec3 q = uEye + d * ((sign(d.y) * ${f(ROOM.y)} - uEye.y) / d.y);
   float c = clamp(floor((q.x + 10.) / 4.), 0., 4.) * 4. - 8.;
   bool open = abs(q.x - c) < ${f(ROOM.window.half + 0.02)} && q.z > ${f(ROOM.window.lo - 0.02)} && q.z < ${f(ROOM.window.hi + 0.02)};
-  gl_FragColor = vec4(open ? min(sky(d), 24.) : vec3(0.), .55);
+  outColor = vec4(open ? min(sky(d), 24.) : vec3(0.), .55);
 }`;
 
-export class Stage {
-  constructor(bytes, shared, { wood = 4096, anisotropy = 16 } = {}) {
-    const at = (type, key, n) => new type(bytes.buffer, bytes.byteOffset + gym.at[key], n), n = gym.verts;
-    const geometry = new T.BufferGeometry();
-    geometry.setAttribute('position', new T.BufferAttribute(at(Int16Array, 'pos', n * 3), 3, true));
-    geometry.setAttribute('normal', new T.BufferAttribute(at(Int8Array, 'nrm', n * 3), 3, true));
-    geometry.setAttribute('uv', new T.BufferAttribute(at(Uint16Array, 'uv', n * 2), 2, true));
-    geometry.setAttribute('aMat', new T.BufferAttribute(at(Uint8Array, 'mat', n), 1, false));
-    const light = new T.InterleavedBuffer(at(Uint8Array, 'light', n * 12), 12);
-    ['aGold', 'aLow', 'aSky', 'aLamp'].forEach((name, i) => geometry.setAttribute(name, new T.InterleavedBufferAttribute(light, 3, i * 3, true)));
-    const total = gym.floor[1] + gym.walls[1] + gym.cast[1];
-    geometry.setIndex(new T.BufferAttribute(at(gym.wide ? Uint32Array : Uint16Array, 'idx', total), 1));
-    geometry.boundingSphere = new T.Sphere(new T.Vector3(), 40);
-    const part = (range) => { const g = new T.BufferGeometry(); g.index = geometry.index; g.attributes = geometry.attributes; g.boundingSphere = geometry.boundingSphere; g.setDrawRange(...range); return g; };
+/** Who sees what: the room, only the camera, only the floor's mirror, only camera and probe. */
+export const SEES = { room: 1, camera: 2, mirror: 4, floor: 8 };
 
-    this.shared = shared;
-    this.wood = new T.WebGLRenderTarget(wood, Math.round(wood * 0.6), { depthBuffer: false, generateMipmaps: true, minFilter: T.LinearMipmapLinearFilter, anisotropy });
-    const own = { uWood: { value: this.wood.texture }, uPlain: { value: 0 }, uClock: { value: 0 }, uPuff: { value: new T.Vector4(0, 0, 1, 0) },
-      uAlbedo: { value: gym.materials.map(([, r, g, b, rough]) => new T.Vector4(r, g, b, rough)) } };
-    this.uniforms = Object.assign(own, shared);
-    const make = (fragment, extra) => new T.ShaderMaterial({ vertexShader: VERTEX, fragmentShader: LIGHT + ENV + fragment, uniforms: this.uniforms, ...extra });
-    this.floor = new T.Mesh(part(gym.floor), make(FLOOR));
-    this.walls = new T.Mesh(part([gym.walls[0], gym.walls[1] + gym.cast[1]]), make(WALLS, { side: T.DoubleSide }));
-    this.casters = part(gym.cast);
-    const tri = new T.BufferGeometry().setAttribute('position', new T.BufferAttribute(new Float32Array([-1, -1, 0, 3, -1, 0, -1, 3, 0]), 3));
-    this.sky = new T.Mesh(tri, new T.ShaderMaterial({ vertexShader: SKY_V, fragmentShader: LIGHT + SKY_F, uniforms: Object.assign({ uUnproject: { value: new T.Matrix4() } }, shared), depthWrite: false }));
-    this.sky.onBeforeRender = (r, s, camera) => {
-      this.sky.material.uniforms.uUnproject.value.multiplyMatrices(camera.matrixWorld, camera.projectionMatrixInverse);
-      this.sky.material.uniformsNeedUpdate = true;
-    };
-    this.sky.renderOrder = 5;
-    for (const m of [this.floor, this.walls, this.sky]) { m.frustumCulled = false; m.matrixAutoUpdate = false; }
-    this.tri = tri;
+export class Stage {
+  constructor(gl, shared, { wood = 4096 } = {}) {
+    this.gl = gl;
+    this.wood = gl.target({ w: wood, h: Math.round(wood * 0.6), format: 'rgba8', mips: true, aniso: 16 });
+    const box = (value) => ({ value });
+    this.uniforms = { uWood: box(this.wood.texture), uPlain: box(0), uClock: box(0), uPuff: box(new Vec(0, 0, 1, 0)), uAlbedo: box(gym.materials.map(([, r, g, b, rough]) => new Vec(r, g, b, rough))), ...shared };
+    const make = (fragment, more) => ({ program: gl.program(VERTEX, LIGHT + ENV + fragment), uniforms: this.uniforms, ...more });
+    this.floor = make(FLOOR, { sees: SEES.floor });
+    this.walls = make(WALLS, { sees: SEES.room, cull: false });
+    this.sky = { program: gl.program(SKY_V, LIGHT + SKY_F), uniforms: this.uniforms, geometry: gl.nothing, range: [0, 3], write: false, sees: SEES.room };
+    this.casters = { program: gl.program('layout(location = 0) in ivec4 aP; uniform mat4 uCam; void main() { gl_Position = uCam * vec4(vec3(aP.xyz) * ' + (gym.size / 32767).toExponential(8) + ', 1.); }', 'void main() {}'), uniforms: {}, cull: false, offset: true };
+    this.boards = { program: gl.program(SCREEN, PAINT), uniforms: { uNoise: shared.uNoise }, geometry: gl.nothing, range: [0, 3], test: false, write: false };
   }
-  paint(renderer) {
-    const mesh = new T.Mesh(this.tri, new T.ShaderMaterial({ vertexShader: 'varying vec2 vUv; void main() { vUv = position.xy * .5 + .5; gl_Position = vec4(position.xy, 0., 1.); }', fragmentShader: PAINT, uniforms: { uNoise: this.shared.uNoise }, depthTest: false, depthWrite: false }));
-    mesh.frustumCulled = false;
-    const scene = new T.Scene();
-    scene.add(mesh);
-    renderer.setRenderTarget(this.wood);
-    renderer.render(scene, new T.Camera());
-    renderer.setRenderTarget(null);
-    mesh.material.dispose();
+  /** Unpack the hall: floor, walls and what casts a shadow lie one after the other. */
+  load(bytes) {
+    const head = gym.pack, { index, of, P, N, tags: [mat, cast, ...uv], soft } = mesh(new Reader(bytes, asks(head)), head), n = head.verts, data = new ArrayBuffer(n * 28);
+    const s = new Int16Array(data), b = new Int8Array(data), u = new Uint8Array(data);
+    for (let i = 0; i < n; i++) {
+      for (let c = 0; c < 3; c++) { s[i * 14 + c] = Math.round(P[of[i] * 3 + c] * head.grid); b[i * 28 + 8 + c] = Math.round(N[i * 3 + c] * 127); }
+      s[i * 14 + 3] = mat[i];
+      for (let c = 0; c < 4; c++) u[i * 28 + 12 + c] = uv[c][i];
+      for (let c = 0; c < 12; c++) u[i * 28 + 16 + c] = soft[LIGHTS[c]][i];
+    }
+    const group = [0, 0, 0], order = (v) => (cast[v] ? 2 : gym.materials[mat[v]][0] === 'floor' ? 0 : 1), list = new Uint16Array(index.length);
+    for (let i = 0; i < index.length; i += 3) group[order(index[i])] += 3;
+    const at = [0, group[0], group[0] + group[1]];
+    for (let i = 0; i < index.length; i += 3) { const g = order(index[i]); for (let k = 0; k < 3; k++) list[at[g]++] = index[i + k]; }
+    const geometry = this.gl.geometry({ index: list, buffers: [{ data, stride: 28, at: [[0, 4, 'SHORT', 0, 'int'], [1, 4, 'BYTE', 8, true], [2, 2, 'UNSIGNED_SHORT', 12, true], ...[0, 1, 2].map((k) => [3 + k, 4, 'UNSIGNED_BYTE', 16 + k * 4, true])] }] });
+    Object.assign(this.floor, { geometry, range: [0, group[0]] });
+    Object.assign(this.walls, { geometry, range: [group[0], group[1] + group[2]] });
+    Object.assign(this.casters, { geometry, range: [group[0] + group[1], group[2]] });
+  }
+  paint() {
+    const { gl } = this;
+    gl.begin(this.wood);
+    gl.draw(this.boards);
+    gl.end(this.wood);
   }
 }
+/** The packed light has green first, because red and blue follow it. */
+const LIGHTS = Array.from({ length: 12 }, (_, c) => c - (c % 3) + [1, 0, 2][c % 3]);
 export { ROOM };

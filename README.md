@@ -48,22 +48,24 @@ npm run build:single  # dist-single/index.html, the whole game in one file that 
   kinematics are tested against MuJoCo.
 - The movements are **not** learned policies. They are procedural: key poses, stepping and jumping rules, and inverse
   kinematics that put the hands on the ball within joint limits.
-- The ball flies with gravity, drag and spin. Robots do not collide with each other.
+- The ball flies with gravity, drag and spin, gives way when it is hit, pushes the arms back and bounces off bodies.
 
 ## How it is made
 
 | Folder | What is in it |
 |---|---|
-| `model/` | `build_g1.py` turns the BSD-licensed G1 description into `g1.bin` (three levels of detail, ambient occlusion) and `g1.json` |
+| `model/` | `build_g1.py` turns the BSD-licensed G1 description into three levels of detail with ambient occlusion, plus `g1.json` |
 | `gym/` | `build_gym.py` models the school gym in Blender and bakes four lights per vertex, which the game mixes as the evening goes on |
 | `src/rig.js` | forward kinematics and a Levenberg-Marquardt arm and leg solver |
 | `src/motion/` | poses, balance, steps, jumps, and the skills built from them |
 | `src/match/` | court, ball flight, tactics, rules and timing; no graphics, runs in Node |
-| `src/view/` | renderer on top of three.js: sun shafts, planar floor reflections, soft shadows, film response, cameras |
+| `src/view/` | a renderer on plain WebGL 2: sun shafts, planar floor reflections, soft shadows, film response, cameras |
+| `tools/pack.mjs` | packs the meshes: a walk over the triangles, good guesses and an entropy coder, four times smaller than before |
 | `src/sound/` | every sound is synthesised, there are no audio files |
 | `src/main.js` | the director: time, camera, replays, interface |
 
-`lab.html` and `stage.html` are workbenches for poses and light. They are not part of the build.
+The whole game is about 0.5 MB to download and has no runtime dependencies. `stage.html` is a workbench for light and
+poses, it is not part of the build.
 
 Rebuilding the assets is optional:
 
@@ -71,6 +73,7 @@ Rebuilding the assets is optional:
 git clone https://github.com/mujocolab/mjlab third_party/mjlab
 uv run --no-project model/build_g1.py       # robot
 blender -b -P gym/build_gym.py -- 512       # hall, 512 light samples per vertex
+npm run pack                                # squeeze both into the files that the game loads
 ```
 
 ## Credits and licences
@@ -81,6 +84,5 @@ blender -b -P gym/build_gym.py -- 512       # hall, 512 light samples per vertex
 - Code, gym and sound: [MIT](LICENSE).
 - G1 geometry and kinematics: BSD 3-Clause, Unitree Robotics, see [model/LICENSE](model/LICENSE).
 - Fonts: Dela Gothic One and Sofia Sans Extra Condensed, SIL Open Font License, see [src/ui/fonts](src/ui/fonts).
-- [three.js](https://threejs.org): MIT.
 
 This is a fan project. It is not affiliated with Unitree Robotics.
