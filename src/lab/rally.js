@@ -12,17 +12,18 @@ const HIGH = { pass: 0.68, set: 1.36, spike: 1.65 }, NEXT = { serve: 'pass', pas
 const WAYS = { pass: [['pass', [0, 2, 1]]], set: [['set', [1]], ['pass', [1, 2, 0]]], spike: [['spike', [2]], ['pass', [2, 0, 1]]] };
 // Where the three stand, seen from their own side: x to the net, y to the left.
 export const HOME = [{ x: -2.65, y: 0.1, yaw: 0 }, { x: -0.95, y: 1.25, yaw: -1.35 }, { x: -2.35, y: -1.1, yaw: 0 }];
-const HIT = [-0.62, -1.0]; // where the attack meets the ball
+const HIT = [-0.78, -1.0]; // where the attack meets the ball
 // How the ball really leaves, compared with what was asked for (ahead, left, up in m/s). The coach goes on learning it during play.
 const HABIT = { serve: [0, 0, 0], pass: [0, 0, 0], set: [0, 0, 0], spike: [0, 0, 0] };
 /** v plus b, given along the way v goes. */
 const lean = (v, b, k = 1) => { const l = Math.hypot(v[0], v[1]) || 1, c = v[0] / l, s = v[1] / l; return [v[0] + k * (c * b[0] - s * b[1]), v[1] + k * (s * b[0] + c * b[1]), v[2] + k * b[2]]; };
-const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a)), clip = (v, m) => Math.min(m, Math.max(-m, v));
+const NONE = [0, 0, 0], wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a)), clip = (v, m) => Math.min(m, Math.max(-m, v));
 
 export class Rally {
   /** `net`: how much practice they have. `number`: the first serve, the same number gives the same rallies. */
   constructor(hall, net, number = 0) {
     Object.assign(this, { hall, net, number, now: 0, serving: 0, run: 0, best: 0, rallies: 0, touches: 0, wait: 0.8, state: 'pause', tell: () => {} });
+    this.vary = null; // for training: a source of chance, then every rally is a little different
     this.habit = structuredClone(HABIT); this.deep = 0.85; this.score = [0, 0];
     this.seat();
     hall.keep = (p) => this.state === 'play' && this.next?.side === (p.i < 3 ? 0 : 1); // only they may have to think again
@@ -32,7 +33,8 @@ export class Rally {
     this.hall.seat([0, 1].flatMap((side) => HOME.map((h, role) => ({ ...this.place(side, role === 0 && side === this.serving ? { ...h, x: SPOT.serve } : h), net: this.net }))));
   }
   place(side, { x, y, yaw }) { return side ? { x: -x, y: -y, yaw: wrap(yaw + Math.PI) } : { x, y, yaw }; }
-  spot(side, role) { return this.place(side, HOME[role]); }
+  spot(side, role) { const { x, y, yaw } = HOME[role], o = this.off?.[side * 3 + role] ?? NONE; return this.place(side, { x: x + o[0], y: y + o[1], yaw: yaw + o[2] }); }
+  shake() { const { vary: r } = this; if (r) this.off = Array.from({ length: 6 }, () => [r.range(-0.3, 0.3), r.range(-0.35, 0.35), r.range(-0.2, 0.2)]); }
   /** Who plays the next ball, when, where, and how should it leave? The best answer first, then what a player would do in need. */
   plan(step, side, flight, from) {
     for (const [kind, roles] of WAYS[step]) for (const role of roles) { const o = this.touch(step, kind, side, role, flight, from); if (o) return o; }
@@ -43,11 +45,11 @@ export class Rally {
     if (t === null || p.mode !== 'live' || p === this.by?.p) return null;
     const at = flight.at(t), c = p.coach, left = t - this.now - SOON, there = this.told?.p === p && this.told.kind === kind; // it may be on its way already
     const [x, y] = kind === 'spike' ? HIT.map((v) => v * m) : there ? this.told.at : [c.x + 0.3 * Math.cos(c.yaw), c.y + 0.3 * Math.sin(c.yaw)], off = Math.hypot(at[0] - x, at[1] - y);
-    if (off > (kind === 'spike' ? 0.8 : Math.min(2.4, (kind === 'set' ? 0.3 : 0.55) + 1.5 * left)) || left < (kind === 'spike' ? 0.55 : 0.12) || at[0] * m > -0.3 || Math.abs(at[1]) > WIDE + 1) return null;
+    if (off > (kind === 'spike' ? 1.1 : Math.min(2.4, (kind === 'set' ? 0.3 : 0.55) + 1.5 * left)) || left < (kind === 'spike' ? 0.55 : 0.12) || at[0] * m > (kind === 'spike' ? -0.3 : -0.13) || Math.abs(at[1]) > WIDE + 1) return null;
     const foe = this.spot(1 - side, 0);
     if (kind === 'spike') {
       const net = Math.abs(at[0]), aim = front + clip(wrap(Math.atan2(foe.y - at[1], foe.x - at[0]) - front), 0.4), far = Math.min(net + 3.9, Math.hypot(foe.x - at[0], foe.y - at[1]) + 0.45);
-      const shot = over(at, front, aim, net, far, 0.3);
+      const shot = over(at, front, aim, net, far, 0.4);
       return { step, kind, side, p, t, at, flight, to: shot.to, wish: shot.out, out: lean(shot.out, this.habit.spike, -1), face: front, net };
     }
     const to = step === 'pass' ? [...this.xy(side, 1), HIGH.set] : step === 'set' ? [HIT[0] * m, HIT[1] * m, HIGH.spike] : [foe.x - 0.5 * m, foe.y, 0.9], d = Math.hypot(to[0] - at[0], to[1] - at[1]);
@@ -84,6 +86,7 @@ export class Rally {
     c.move(back.x, back.y, { speed: 1.6, face: back.yaw }); c.crouchGoal = 1;
   }
   serve() {
+    this.shake();
     const { hall } = this, side = this.serving, p = hall.pupils[side * 3], shift = p.age / RATE - this.now;
     p.coach.spot = this.spot(side, 0); // after the serve it takes its place in the field
     this.next = this.told = this.by = null; this.run = 0; this.state = 'serve'; this.rallies++;
@@ -102,10 +105,10 @@ export class Rally {
     const { out, kind } = this.by, h = this.habit[kind], l = Math.hypot(out[0], out[1]) || 1, asked = new Flight(this.by.t, this.by.at, out).velocity(this.now), d = v.map((k, i) => k - asked[i]), miss = [(d[0] * out[0] + d[1] * out[1]) / l, (d[1] * out[0] - d[0] * out[1]) / l, d[2]];
     if (Math.hypot(...miss) < 3) for (let i = 0; i < 3; i++) h[i] = clip(h[i] + 0.1 * (miss[i] - h[i]), 0.6);
     this.run++; this.touches++; this.best = Math.max(this.best, this.run); this.tell('touch', this.by);
-    const o = this.plan(step, side, new Flight(this.now, ball, v, w), this.now + 0.2);
+    const way = new Flight(this.now, ball, v, w), o = this.plan(step, side, way, this.now + 0.2) ?? this.plan('pass', 1 - this.by.side, way, this.now + 0.2); // a ball that went over by mistake is the others' ball
     if (this.told && this.told.p !== o?.p) this.drop(this.told);
     if (!o) { // nobody can get it: in or out?
-      const f = new Flight(this.now, ball, v, w), t = f.falls(R), [x, y] = t ? f.at(t) : [0, 9];
+      const t = way.falls(R), [x, y] = t ? way.at(t) : [0, 9];
       return this.over(inside(x, y) && sideOf(x) !== this.by.side ? this.by.side : 1 - this.by.side);
     }
     if (this.by.step === 'serve') this.deep = Math.min(1.1, Math.max(0.4, this.deep + 0.2 * (Math.abs(this.spot(side, 0).x) - 0.4 - Math.abs(o.at[0]))));

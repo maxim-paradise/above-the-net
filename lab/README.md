@@ -80,7 +80,8 @@ decides who plays and where the ball should go, like a coach who shouts from the
 
 The second step made the difference. When the coach could only correct itself 0.36 s after the touch, a rally had 3
 touches on average; with the same network and the correction after 0.1 s it had 12. Every other training session now has such
-sudden news in it. The coach also learns during play how balls really leave the hands, and aims accordingly.
+sudden news in it, and the last third of the practice book was recorded in real rallies (`rallies.mjs`), because
+they lead to balls that no coach would think of. The coach also learns during play how balls really leave the hands, and aims accordingly.
 
 ## The control room
 
