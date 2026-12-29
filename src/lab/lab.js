@@ -40,7 +40,7 @@ export class Lab {
     $('marks').innerHTML = facts.stages.map((s, i) => `<li style="left:${(100 * i) / last}%">${s.steps ? amount(s.steps) : 'No practice'}</li>`).join('');
     $('stage').addEventListener('input', (e) => {
       this.stage = +e.target.value;
-      if (this.rally) Object.assign(this.rally, { net: this.stage, best: 0 });
+      if (this.rally) Object.assign(this.rally, { net: this.stage, best: 0, score: [0, 0] });
       for (const p of this.view === 'row' ? [] : this.hall.pupils) { p.net = this.stage; this.hall.L.use(p.i, this.stage); p.score = { balls: 0, on: 0, streak: 0 }; }
       this.words(); this.tally();
     });
@@ -69,7 +69,7 @@ export class Lab {
     if (this.view === 'rally') { // six of the best, one ball
       this.shown = [];
       this.rally = new Rally(this.hall, this.stage);
-      this.rally.tell = (type) => { if (type === 'over') this.hall.pupils.forEach((p) => (this.faces[p.i].goal = -0.4)); this.tally(); };
+      this.rally.tell = (type) => { if (type === 'over') this.hall.pupils.forEach((p) => (this.faces[p.i].goal = (p.i < 3 ? 0 : 1) === this.rally.won ? 1 : -0.6)); this.tally(); };
       this.hall.beat = () => this.rally.tick();
       this.words(); this.tally(); this.film.aim(this.shot(), 0, Infinity);
       return;
@@ -114,9 +114,9 @@ export class Lab {
   }
   tally() {
     if (this.rally) {
-      const { run, best } = this.rally, e = facts.stages[this.stage].rally;
-      $('exam').innerHTML = `<b>${run}</b>${run === 1 ? 'touch' : 'touches'} in a row<br>best so far ${best}`;
-      $('now').innerHTML = e ? `<b>${mean(e)}</b> on average in ${e.rallies.toLocaleString('en')} rallies` : '';
+      const { run, best, score } = this.rally, e = facts.stages[this.stage].rally;
+      $('exam').innerHTML = `<b>${run}</b>${run === 1 ? 'touch' : 'touches'} in a row<br>best so far ${best}<br><i>Vermilion</i> ${score[0]} : ${score[1]} <i>Cobalt</i>`;
+      $('now').innerHTML = e ? `<b>${mean(e)}</b> touches on average<br>in ${e.rallies.toLocaleString('en')} rallies of the exam` : '';
       return;
     }
     const p = this.hall.pupils[this.view === 'row' ? this.hall.count - 1 : 0].score;

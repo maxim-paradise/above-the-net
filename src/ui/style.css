@@ -138,6 +138,7 @@ thead th { border: 0; font-weight: 700; }
 #lab footer .plain { min-height: 46px; padding: 0 20px; font-size: 21px; }
 #lab .plain[aria-pressed='true'] { background: var(--paper); color: var(--ink); }
 #lab::before { content: ''; position: absolute; inset: auto 0 0; height: 40%; background: linear-gradient(to top, rgba(22, 11, 4, 0.8), rgba(22, 11, 4, 0.5) 45%, transparent); pointer-events: none; }
+#exam i { font-style: normal; opacity: 0.75; }
 #lab .one { display: none; }
 #lab[data-view='one'] .one { display: block; } #lab[data-view='rally'] .skill { display: none; } #lab[data-view='rally'] #age { display: block; }
 #age { flex: 0 0 100%; max-width: 780px; --thumb: 24px; }

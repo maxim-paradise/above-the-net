@@ -53,7 +53,7 @@ def write(path, text):
 
 def main():
   a = argparse.ArgumentParser()
-  a.add_argument("--balls", type=int, default=3072); a.add_argument("--sweep", type=int, default=384); a.add_argument("--minutes", type=int, default=240); a.add_argument("--second", help="JSON from second.py: {skill: [balls, on target]}"); a.add_argument("--threads", type=int, default=8)
+  a.add_argument("--balls", type=int, default=3072); a.add_argument("--sweep", type=int, default=384); a.add_argument("--minutes", type=int, default=240); a.add_argument("--second", help="what second.py printed"); a.add_argument("--threads", type=int, default=8)
   a.add_argument("checkpoints", nargs="+")
   a = a.parse_args()
   steps, blob = [], b""
@@ -73,7 +73,7 @@ def main():
   for i, r in rally.items(): print(f"stage {i}: {r['touches'] / max(1, r['rallies']):.1f} touches a rally, best {r['best']}, {r['rallies']} rallies")
   out = {"sha256": hashlib.sha256(blob).hexdigest(), "stages": [{"steps": n, "exam": exam[str(i)], "rally": rally[str(i)]} for i, n in enumerate(steps)]}
   if a.sweep: out["sweep"] = grade("sweep", nets, a.sweep, a.threads)
-  second = json.loads(Path(a.second).read_text()) if a.second else None
+  second = {k: [int(n), int(on)] for k, n, on in re.findall(r"^(\w+) +(\d+) balls .*on target +(\d+)", Path(a.second).read_text(), re.M)} if a.second else None
   if second: out["mujoco"] = second
   (HERE / "nets.bin").write_bytes(blob)
   (HERE / "results.json").write_text(json.dumps(out, separators=(",", ":")) + "\n")

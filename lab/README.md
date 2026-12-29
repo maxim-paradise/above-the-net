@@ -68,6 +68,20 @@ A ball counts only if all of this is true:
 
 Any other part of the body on the ball is a fault. A robot that has fallen misses the balls that were meant for it.
 
+## Three against three
+
+In a rally, six robots play one ball, and all of it is learned movement. Every robot has a simulator of its own, so the
+ball changes hands: position, speed and spin with which it leaves one robot are what the next one gets. `rally.js`
+decides who plays and where the ball should go, like a coach who shouts from the bench, and it plans in two steps:
+
+1. **Before the touch.** The next player starts to move for the ball as it was planned.
+2. **After the touch.** The real ball is always a little different. The coach goes back to 0.08 s after the touch, plans
+   again from there, and overwrites what the network had seen of the future.
+
+The second step made the difference. When the coach could only correct itself 0.36 s after the touch, a rally had 3
+touches on average; with the same network and the correction after 0.1 s it had 12. Every other training session now has such
+sudden news in it. The coach also learns during play how balls really leave the hands, and aims accordingly.
+
 ## The control room
 
 Open the lab and press the button with the sliders, or add `?lab=pro` to the address. Thirteen knobs change the world,
@@ -82,6 +96,6 @@ compares them. Links carry settings as text and go through the same filter.
 ```bash
 make -C lab book train     # sessions, then training; stop whenever you like
 make -C lab exam second    # new balls, in this simulator and in MuJoCo
-make -C lab page NETS="run/000250.bin run/last.bin"
-node lab/grade.mjs exam lab/nets.bin 3072
+make -C lab release NETS="run/000250.bin run/last.bin"   # the exam decides whether they get onto the page
+node lab/grade.mjs exam lab/nets.bin 3072                 # or examine what is there
 ```

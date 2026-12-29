@@ -3,10 +3,10 @@
 // with its real speed and spin. The coach only says who plays and where to. It plans the next touch from the planned
 // one, and once more when the ball is really on its way.
 import { Flight, shoot } from '../match/ball.js';
-import { random, WIDE } from '../match/court.js';
+import { inside, R, random, sideOf, WIDE } from '../match/court.js';
 import { order, over, KIND, RATE, SPOT } from './coach.js';
 
-const LEAD = 6, SOON = LEAD / RATE; // pictures between a ball that leaves and the coach's second plan
+const LEAD = 4, SOON = LEAD / RATE; // pictures between a ball that leaves and the coach's second plan
 const HIGH = { pass: 0.68, set: 1.36, spike: 1.65 }, NEXT = { serve: 'pass', pass: 'set', set: 'spike', spike: 'pass' }; // the steps of a rally
 // What can be done at each step, and by whom: a ball too low for the hands is played with the arms, a bad set goes over the net somehow.
 const WAYS = { pass: [['pass', [0, 2, 1]]], set: [['set', [1]], ['pass', [1, 2, 0]]], spike: [['spike', [2]], ['pass', [2, 0, 1]]] };
@@ -23,7 +23,7 @@ export class Rally {
   /** `net`: how much practice they have. `number`: the first serve, the same number gives the same rallies. */
   constructor(hall, net, number = 0) {
     Object.assign(this, { hall, net, number, now: 0, serving: 0, run: 0, best: 0, rallies: 0, touches: 0, wait: 0.8, state: 'pause', tell: () => {} });
-    this.habit = structuredClone(HABIT); this.deep = 0.85;
+    this.habit = structuredClone(HABIT); this.deep = 0.85; this.score = [0, 0];
     this.seat();
     hall.keep = (p) => this.state === 'play' && this.next?.side === (p.i < 3 ? 0 : 1); // only they may have to think again
   }
@@ -104,13 +104,17 @@ export class Rally {
     this.run++; this.touches++; this.best = Math.max(this.best, this.run); this.tell('touch', this.by);
     const o = this.plan(step, side, new Flight(this.now, ball, v, w), this.now + 0.2);
     if (this.told && this.told.p !== o?.p) this.drop(this.told);
-    if (!o) return this.over();
+    if (!o) { // nobody can get it: in or out?
+      const f = new Flight(this.now, ball, v, w), t = f.falls(R), [x, y] = t ? f.at(t) : [0, 9];
+      return this.over(inside(x, y) && sideOf(x) !== this.by.side ? this.by.side : 1 - this.by.side);
+    }
     if (this.by.step === 'serve') this.deep = Math.min(1.1, Math.max(0.4, this.deep + 0.2 * (Math.abs(this.spot(side, 0).x) - 0.4 - Math.abs(o.at[0]))));
     const shift = this.order(o, this.now, true);
     this.hall.send(o.p, { kind: KIND[o.kind], start: this.now + shift, hit: o.t + shift, p0: ball, v0: v, w, at: o.at, out: o.out, to: o.to, face: o.face, net: o.net });
     this.last = p; this.by = o; this.expect(o);
   }
-  over() { this.state = 'pause'; this.wait = 2.2; this.tell('over', this.run); }
+  /** The point goes to the side that did not lose the ball, and with it the serve. */
+  over(won = 1 - this.by.side) { this.state = 'pause'; this.wait = 2.2; this.score[won]++; this.won = won; this.tell('over', this.run); }
   /** Fifty times a second, after the simulator. */
   tick() {
     const { hall, by } = this;
@@ -123,7 +127,7 @@ export class Rally {
       else if (gone > 0.25) this.over();
     } else if (this.state === 'pause' && (this.wait -= 1 / RATE) <= 0) {
       if (hall.pupils.some((p) => p.mode !== 'live' || p.age < 40 || this.now < (p.busy ?? 0))) return;
-      this.serving = this.rallies % 2;
+      this.serving = this.won ?? this.serving;
       const p = hall.pupils[this.serving * 3], home = this.place(this.serving, { ...HOME[0], x: SPOT.serve }), far = Math.hypot(p.coach.x - home.x, p.coach.y - home.y);
       if (far > 0.15 || Math.abs(wrap(p.coach.yaw - home.yaw)) > 0.15) { p.coach.move(home.x, home.y, { speed: 1.6, face: home.yaw }); this.wait = 0.3; return; } // back to the line
       this.serve();
