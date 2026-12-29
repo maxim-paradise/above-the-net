@@ -3,7 +3,7 @@
 import { Pose } from '../rig.js';
 import { Flight } from '../match/ball.js';
 import { NET, NET_DEEP, R, random } from '../match/court.js';
-import { Coach, GRAIN, RATE, slip } from './coach.js';
+import { Coach, GRAIN, RATE, slip, twin } from './coach.js';
 import { apply, trained } from './knobs.js';
 
 const RING = 64, BALLS = 8, EVENT = 23, LEAD = 18, STATE = 96, PARTS = 8, STEP = 1 / RATE / PARTS;
@@ -91,7 +91,7 @@ export class Practice {
     const { L } = this, c = (p.coach = new Coach(this.rig, p.i * 3 + 1));
     c.strict = true; c.spot = p.spot; c.place(p.spot.x, p.spot.y, p.spot.yaw); c.crouch = c.crouchGoal = 1;
     this.slips.fill(-1, p.i * BALLS * EVENT, (p.i + 1) * BALLS * EVENT);
-    p.n = 0; p.age = 0; p.free = 0; p.events = [];
+    p.past = null; p.n = 0; p.age = 0; p.free = 0; p.events = [];
     for (let k = -20; k <= LEAD; k++) this.write(p, k);
     L.use(p.i, p.net); L.enrol(p.i, 0); L.tell(p.i);
     p.now.set(this.state[p.i]); p.last.set(p.now); p.mode = 'live';
@@ -99,11 +99,20 @@ export class Practice {
   write(p, k) {
     for (let h = 0; h < 2; h++) p.coach.advance((k - 0.5 + h * 0.5) / RATE, 0.5 / RATE);
     if (k < 0) return;
+    if (this.keep?.(p)) { p.past ??= Array(RING); p.past[k % RING] = { k, coach: twin(p.coach) }; }
     p.coach.frame(this.frame, 0);
     for (let j = 0; j < 36; j++) this.pages[(p.i * RING + (k % RING)) * 36 + j] = Math.round(this.frame[j] * GRAIN[j]);
   }
   /** The coach's clock of a robot: that is when the next order can be given. */
   ahead(p) { return (p.age + LEAD) / RATE; }
+  /** The coach changes its mind: back to `lead` pictures ahead of the robot, `go` with a new order, and on from there. */
+  rewind(p, lead, go) {
+    const k = p.age + lead, old = p.past?.[k % RING];
+    if (old?.k !== k) return go(p.coach); // nothing to go back to: from the end, then
+    p.coach = old.coach;
+    go(p.coach);
+    for (let n = k + 1; n <= p.age + LEAD; n++) this.write(p, n);
+  }
   /** Throw a ball at a robot. The same number gives the same ball. */
   throw(p, kind, number) {
     if (p.mode !== 'live') return false;

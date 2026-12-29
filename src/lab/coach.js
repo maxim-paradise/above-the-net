@@ -3,7 +3,7 @@
 import { Player } from '../motion/skills.js';
 import { clamp, G, lerp, smooth } from '../motion/body.js';
 import { curve, READY, Track, upper } from '../motion/poses.js';
-import { L_HAND, Pose, R_HAND, reach } from '../rig.js';
+import { L_HAND, Pose, R_HAND, reach, Rig } from '../rig.js';
 import { Flight, shoot } from '../match/ball.js';
 import { NET, R } from '../match/court.js';
 
@@ -77,6 +77,17 @@ const EFFORT = [0.06, 0.06, 0.05, 0.05, 0.1, 0.12, 0.12]; // how little each of 
 const EVEN = 0.02; // seconds before and after the hit in which the hand keeps its speed: nobody meets a ball to the millisecond
 const way = (u, T, S) => (u < -EVEN ? -EVEN + (u < -EVEN - T ? -T / 2 : u + EVEN + (u + EVEN) ** 2 / (2 * T)) : u <= EVEN ? u : EVEN + (u < EVEN + S ? u - EVEN - (u - EVEN) ** 2 / (2 * S) : S / 2));
 
+/** A copy of a coach as it is now. What never changes (the robot's model, tracks, functions) is shared. */
+export function twin(o, seen = new Map()) {
+  if (o === null || typeof o !== 'object' || o instanceof Rig || o instanceof Track) return o;
+  if (seen.has(o)) return seen.get(o);
+  if (o instanceof ArrayBuffer) { const b = o.slice(0); seen.set(o, b); return b; }
+  if (ArrayBuffer.isView(o)) { const v = new o.constructor(twin(o.buffer, seen), o.byteOffset, o.length); seen.set(o, v); return v; }
+  const c = Array.isArray(o) ? [] : Object.create(Object.getPrototypeOf(o));
+  seen.set(o, c);
+  for (const k of Object.keys(o)) c[k] = twin(o[k], seen);
+  return c;
+}
 /** A player as calm as a real machine: no sprints, no sudden stops. */
 export class Coach extends Player {
   constructor(rig, seed = 1) {
@@ -203,8 +214,8 @@ export class Coach extends Player {
       else this.move(x + C * u[0] - S * u[1], y + S * u[0] + C * u[1], { speed: pace, face: yaw + u[2] });
       this.crouchGoal = 1;
     });
-    // A ball from a team mate: the coach gets ready for the one that was planned, and looks again once the real one is
-    // on its way. By then a third of a second is gone, because that is how far the coach is ahead.
+    // A ball from a team mate: the coach gets ready for the one that was planned. When the real one is on its way, it
+    // plans again from a moment later on, and what it had in mind before was wrong.
     const relay = this.relay && kind !== 'serve', call = t, long = (a, b, c, d) => (relay ? rng.range(c, d) : rng.range(a, b));
     if (relay) t += rng.range(0.25, 0.9);
     if (kind === 'serve') {
@@ -261,12 +272,21 @@ export class Coach extends Player {
     const hit = t + T, wait = kind === 'spike' ? 0.62 : 0.42;
     made({ kind: KIND[kind], start: t, hit, p0: flight.p0, v0: flight.v0, w, at: p, out, to: q, face: f, net });
     if (relay) {
-      const off = rng.range(0, kind === 'spike' ? 0.4 : 0.2 + 0.7 * (T - AHEAD)), plan = new Flight(t, from, flight.v0.map((v) => v + rng.range(-off, off)), w), guess = plan.falls(p[2], t + 0.5);
+      const off = rng.range(0, kind === 'spike' ? 0.4 : 0.2 + 0.7 * (T - 0.3)), plan = new Flight(t, from, flight.v0.map((v) => v + rng.range(-off, off)), w), guess = plan.falls(p[2], t + 0.5);
       if (guess !== null) this.at(call, () => order(this, kind, { t: guess, at: plan.at(guess), flight: plan, out, face }));
     }
-    this.at(t + (relay ? rng.range(AHEAD, AHEAD + 0.06) : kind === 'spike' ? 0 : rng.range(0.04, 0.12)), () => order(this, kind, { t: hit, at: p, flight, out, face }));
+    const seen = Math.ceil(t * RATE - 1e-6), lead = 3 + Math.floor(rng() * 6);
+    if (relay) this.at((seen + lead) / RATE + 0.004, (now) => { if (this.wrong) this.doubt(now, seen, lead); order(this, kind, { t: hit, at: p, flight, out, face }); });
+    else this.at(t + ( kind === 'spike' ? 0 : rng.range(0.04, 0.12)), () => order(this, kind, { t: hit, at: p, flight, out, face }));
     after(hit + wait);
     return hit + wait + (kind === 'spike' ? 1.35 : 0.85);
+  }
+  /** Write down what the coach would have done from here on without the news. */
+  doubt(now, seen, lead) {
+    const old = twin(this), rows = new Float64Array(16 * 36);
+    old.jobs = [];
+    for (let k = 0; k < 16; k++) { for (let h = 0; h < 2; h++) old.advance(now + (k + h * 0.5) / RATE, 0.5 / RATE); old.frame(rows, k * 36); }
+    this.wrong.push({ seen, lead, rows });
   }
   /** Walk somewhere else. */
   stroll(t, rng) {

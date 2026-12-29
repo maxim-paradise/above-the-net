@@ -53,3 +53,21 @@ test('a browser without SIMD gets the same simulator', async () => {
   const [a, b] = [await where('live.wasm'), await where('plain.wasm')];
   a.forEach((v, i) => assert.ok(Math.abs(v - b[i]) < 2e-2, `${i}: ${v} and ${b[i]}`));
 });
+
+test('three against three: the ball changes hands, and there is only one of it', async () => {
+  const { Rally } = await import('../src/lab/rally.js');
+  const play = async () => {
+    const hall = new Practice(rig, await engine(file('live.wasm'), file('plain.wasm'), nets)), rally = new Rally(hall, last), kinds = [];
+    hall.beat = () => rally.tick(); rally.tell = (type, e) => type === 'touch' && kinds.push(e.kind);
+    for (let k = 0; k < 40 * 50; k++) {
+      hall.advance(1 / 50);
+      const seen = hall.pupils.filter((p) => p.balls[0].live && p.now[77] < 0.5 && p !== rally.last && p !== rally.by?.p && p.balls[0].age < 0.5);
+      if (rally.state === 'play') assert.ok(seen.length === 0, `${seen.length} balls too many`);
+    }
+    return { kinds, best: rally.best };
+  };
+  const a = await play(), b = await play();
+  assert.ok(a.best >= 4, `best rally ${a.best}`);
+  assert.ok(['serve', 'pass', 'set', 'spike'].every((k) => a.kinds.includes(k)), a.kinds.join(' '));
+  assert.deepEqual(a, b, 'the same number gives the same rallies');
+});

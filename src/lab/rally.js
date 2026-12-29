@@ -4,25 +4,28 @@
 // one, and once more when the ball is really on its way.
 import { Flight, shoot } from '../match/ball.js';
 import { random, WIDE } from '../match/court.js';
-import { AHEAD, order, over, KIND, RATE, SPOT } from './coach.js';
+import { order, over, KIND, RATE, SPOT } from './coach.js';
 
+const LEAD = 6, SOON = LEAD / RATE; // pictures between a ball that leaves and the coach's second plan
 const HIGH = { pass: 0.68, set: 1.36, spike: 1.65 }, NEXT = { serve: 'pass', pass: 'set', set: 'spike', spike: 'pass' }; // the steps of a rally
 // What can be done at each step, and by whom: a ball too low for the hands is played with the arms, a bad set goes over the net somehow.
 const WAYS = { pass: [['pass', [0, 2, 1]]], set: [['set', [1]], ['pass', [1, 2, 0]]], spike: [['spike', [2]], ['pass', [2, 0, 1]]] };
 // Where the three stand, seen from their own side: x to the net, y to the left.
-export const HOME = [{ x: -3.1, y: 0.25, yaw: 0 }, { x: -0.95, y: 1.25, yaw: -1.35 }, { x: -2.35, y: -1.1, yaw: 0 }];
+export const HOME = [{ x: -2.65, y: 0.1, yaw: 0 }, { x: -0.95, y: 1.25, yaw: -1.35 }, { x: -2.35, y: -1.1, yaw: 0 }];
 const HIT = [-0.62, -1.0]; // where the attack meets the ball
 // How the ball really leaves, compared with what was asked for (ahead, left, up in m/s). The coach goes on learning it during play.
-const HABIT = { serve: [-0.6, 0, -0.45], pass: [0, 0, -0.3], set: [0, 0, -0.5], spike: [-0.3, 0, -0.1] };
+const HABIT = { serve: [0, 0, 0], pass: [0, 0, 0], set: [0, 0, 0], spike: [0, 0, 0] };
 /** v plus b, given along the way v goes. */
 const lean = (v, b, k = 1) => { const l = Math.hypot(v[0], v[1]) || 1, c = v[0] / l, s = v[1] / l; return [v[0] + k * (c * b[0] - s * b[1]), v[1] + k * (s * b[0] + c * b[1]), v[2] + k * b[2]]; };
 const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a)), clip = (v, m) => Math.min(m, Math.max(-m, v));
 
 export class Rally {
-  constructor(hall, net) {
-    Object.assign(this, { hall, net, serving: 0, number: 0, run: 0, best: 0, rallies: 0, touches: 0, wait: 0.8, state: 'pause', tell: () => {} });
-    this.habit = structuredClone(HABIT); this.deep = 1.9;
+  /** `net`: how much practice they have. `number`: the first serve, the same number gives the same rallies. */
+  constructor(hall, net, number = 0) {
+    Object.assign(this, { hall, net, number, now: 0, serving: 0, run: 0, best: 0, rallies: 0, touches: 0, wait: 0.8, state: 'pause', tell: () => {} });
+    this.habit = structuredClone(HABIT); this.deep = 0.85;
     this.seat();
+    hall.keep = (p) => this.state === 'play' && this.next?.side === (p.i < 3 ? 0 : 1); // only they may have to think again
   }
   /** Six robots; robot 0 to 2 play on the left. */
   seat() {
@@ -38,7 +41,7 @@ export class Rally {
   touch(step, kind, side, role, flight, from) {
     const p = this.hall.pupils[side * 3 + role], t = flight.falls(HIGH[kind], from), m = side ? -1 : 1, front = side ? Math.PI : 0;
     if (t === null || p.mode !== 'live' || p === this.by?.p) return null;
-    const at = flight.at(t), c = p.coach, left = t - this.now - AHEAD, there = this.told?.p === p && this.told.kind === kind; // it may be on its way already
+    const at = flight.at(t), c = p.coach, left = t - this.now - SOON, there = this.told?.p === p && this.told.kind === kind; // it may be on its way already
     const [x, y] = kind === 'spike' ? HIT.map((v) => v * m) : there ? this.told.at : [c.x + 0.3 * Math.cos(c.yaw), c.y + 0.3 * Math.sin(c.yaw)], off = Math.hypot(at[0] - x, at[1] - y);
     if (off > (kind === 'spike' ? 0.8 : Math.min(2.4, (kind === 'set' ? 0.3 : 0.55) + 1.5 * left)) || left < (kind === 'spike' ? 0.55 : 0.12) || at[0] * m > -0.3 || Math.abs(at[1]) > WIDE + 1) return null;
     const foe = this.spot(1 - side, 0);
@@ -54,13 +57,17 @@ export class Rally {
   }
   xy(side, role) { const { x, y } = this.spot(side, role); return [x, y]; }
   /** Tell a robot's coach. `now` is this rally's clock, the coach has one of its own. */
-  order(o, now) {
+  order(o, now, again) {
+    const { p } = o;
+    if (again) this.hall.rewind(p, LEAD, () => this.instruct(o, now)); else this.instruct(o, now);
+    return p.age / RATE - now;
+  }
+  instruct(o, now) {
     const { p } = o, shift = p.age / RATE - now, { t0, p0, v0, w } = o.flight, flight = new Flight(t0 + shift, p0, v0, w);
     order(p.coach, o.kind, { t: o.t + shift, at: o.at, flight, out: o.out, face: o.face });
     p.busy = o.t + (o.kind === 'spike' ? 0.62 : 0.42);
     const back = this.spot(o.side, p.i % 3), id = (p.job = (p.job ?? 0) + 1);
     p.coach.at(p.busy + shift, () => { if (p.job !== id) return; p.coach.move(back.x, back.y, { speed: 1.6, face: back.yaw }); p.coach.crouchGoal = 1; });
-    return shift;
   }
   /** The next touch as it should come, so that its robot can start to move. */
   expect(o) {
@@ -92,14 +99,14 @@ export class Rally {
   pass() {
     const { p } = this.by, s = p.now, { step, side } = this.next, ball = [0, 1, 2].map((i) => s[36 + i]), v = [0, 1, 2].map((i) => s[39 + i]), w = [0, 1, 2].map((i) => s[42 + i]);
     // What was asked for, what came out.
-    const { out, kind } = this.by, h = this.habit[kind], l = Math.hypot(out[0], out[1]) || 1, d = v.map((k, i) => k - out[i]), miss = [(d[0] * out[0] + d[1] * out[1]) / l, (d[1] * out[0] - d[0] * out[1]) / l, d[2]];
-    if (Math.hypot(...miss) < 3) for (let i = 0; i < 3; i++) h[i] += 0.15 * (miss[i] - h[i]);
+    const { out, kind } = this.by, h = this.habit[kind], l = Math.hypot(out[0], out[1]) || 1, asked = new Flight(this.by.t, this.by.at, out).velocity(this.now), d = v.map((k, i) => k - asked[i]), miss = [(d[0] * out[0] + d[1] * out[1]) / l, (d[1] * out[0] - d[0] * out[1]) / l, d[2]];
+    if (Math.hypot(...miss) < 3) for (let i = 0; i < 3; i++) h[i] = clip(h[i] + 0.1 * (miss[i] - h[i]), 0.6);
     this.run++; this.touches++; this.best = Math.max(this.best, this.run); this.tell('touch', this.by);
     const o = this.plan(step, side, new Flight(this.now, ball, v, w), this.now + 0.2);
     if (this.told && this.told.p !== o?.p) this.drop(this.told);
     if (!o) return this.over();
-    if (this.by.step === 'serve') this.deep = Math.min(2.6, Math.max(0.6, this.deep + 0.3 * (Math.abs(this.spot(side, 0).x) + 0.3 - Math.abs(o.at[0]))));
-    const shift = this.order(o, this.now);
+    if (this.by.step === 'serve') this.deep = Math.min(1.1, Math.max(0.4, this.deep + 0.2 * (Math.abs(this.spot(side, 0).x) - 0.4 - Math.abs(o.at[0]))));
+    const shift = this.order(o, this.now, true);
     this.hall.send(o.p, { kind: KIND[o.kind], start: this.now + shift, hit: o.t + shift, p0: ball, v0: v, w, at: o.at, out: o.out, to: o.to, face: o.face, net: o.net });
     this.last = p; this.by = o; this.expect(o);
   }
@@ -107,7 +114,7 @@ export class Rally {
   /** Fifty times a second, after the simulator. */
   tick() {
     const { hall, by } = this;
-    this.now = (this.now ?? 0) + 1 / RATE;
+    this.now += 1 / RATE;
     if (this.state === 'play') {
       const s = by.p.now, gone = this.now - by.t;
       if (this.last && by.p.now[77] < 0.5) { this.last.balls[0].live = false; this.last = null; } // one ball, not two

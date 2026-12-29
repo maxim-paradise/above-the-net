@@ -96,6 +96,7 @@ int main(int n, char **a) { // <book> <checkpoint> <g1.xml> <threads>
   int f = open(a[1], O_RDONLY); struct stat st; fstat(f, &st);
   const int *p = mmap(0, st.st_size, PROT_READ, MAP_PRIVATE, f, 0);
   book = (Book){p[0], p[1], p[2], (const int16_t *)(p + 4), (const float *)((const int16_t *)(p + 4) + (long)p[0] * p[1] * 36)};
+  if (p[3] == TURN) book.turn = (const int16_t *)(book.e + (long)p[0] * p[2] * EVENT);
   book.fly = flights(&book);
   FILE *g = fopen(a[2], "rb");
   W = malloc(4 * WEIGHTS(OBS, ACT));

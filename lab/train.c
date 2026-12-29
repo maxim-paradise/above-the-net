@@ -295,6 +295,7 @@ static void open_book(const char *path) {
   if (f < 0 || fstat(f, &s)) { perror(path); exit(1); }
   const int *p = mmap(0, s.st_size, PROT_READ, MAP_PRIVATE, f, 0);
   book = (Book){p[0], p[1], p[2], (const int16_t *)(p + 4), (const float *)((const int16_t *)(p + 4) + (long)p[0] * p[1] * 36)};
+  if (p[3] == TURN) book.turn = (const int16_t *)(book.e + (long)p[0] * p[2] * EVENT);
   book.fly = flights(&book);
   for (int pass = 0; pass < 2; pass++) {
     int n[KINDS] = {0};

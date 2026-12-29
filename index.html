@@ -105,13 +105,13 @@
       <div id="room" hidden aria-label="Control room"></div>
       <footer>
         <div class="one" id="age">
-          <p><b id="stagename"></b><span>Balls on target, by practice</span></p>
+          <p><b id="stagename"></b><span id="gauge"></span></p>
           <div id="curve"><svg viewBox="0 0 1000 100" preserveAspectRatio="none" aria-hidden="true"><path class="under" /><path class="line" /></svg><i></i></div>
           <input id="stage" type="range" min="0" max="5" step="1" aria-label="How long the robot has practised" />
           <ol id="marks" aria-hidden="true"></ol>
         </div>
         <fieldset class="skill"><legend>Skill</legend><label><input type="radio" name="skill" value="pass" checked />Receive</label><label><input type="radio" name="skill" value="set" />Set</label><label><input type="radio" name="skill" value="spike" />Spike</label><label><input type="radio" name="skill" value="serve" />Serve</label></fieldset>
-        <fieldset><legend>Show</legend><label><input type="radio" name="labview" value="row" checked />All stages</label><label><input type="radio" name="labview" value="one" />One robot</label><label><input type="radio" name="labview" value="rally" />Rally</label></fieldset>
+        <fieldset><legend>Show</legend><label><input type="radio" name="labview" value="rally" checked />Rally</label><label><input type="radio" name="labview" value="row" />All stages</label><label><input type="radio" name="labview" value="one" />One robot</label></fieldset>
         <button id="slow" class="plain" type="button" aria-pressed="false">Slow motion</button>
         <button id="out" class="plain" type="button">Leave</button>
       </footer>

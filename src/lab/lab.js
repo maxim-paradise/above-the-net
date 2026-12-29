@@ -15,6 +15,7 @@ import netFile from '../../lab/nets.bin?url';
 const $ = (id) => document.getElementById(id), SKILLS = ['pass', 'set', 'spike', 'serve'];
 export const amount = (n) => (n < 1e6 ? `${Math.round(n / 1e3)} K` : n < 1e9 ? `${Math.round(n / 1e6)} M` : `${(n / 1e9).toFixed(1)} B`);
 const share = ([balls, on]) => { const p = (100 * on) / balls; return `${p >= 99.95 || p < 0.05 ? Math.round(p) : p.toFixed(1)}%`; };
+const mean = (e) => { const m = e.touches / (e.rallies || 1); return m < 10 ? m.toFixed(1) : Math.round(m); };
 const PERIOD = { pass: 2.9, set: 2.7, spike: 3.7, serve: 4.6 };
 
 export class Lab {
@@ -25,7 +26,7 @@ export class Lab {
     return new Lab(await engine(a, b, nets, set.bits), { ...tools, set, files: { model, fast: a, plain: b, nets } });
   }
   constructor(L, { set, files, rig, actors, tails, film, sound, world, project }) {
-    Object.assign(this, { set, files, actors, tails, film, sound, world, project, skill: 'pass', view: 'row', stage: facts.stages.length - 1, slow: 1, pace: 1, number: 0, next: 0, clock: 0 });
+    Object.assign(this, { set, files, actors, tails, film, sound, world, project, skill: 'pass', view: 'rally', stage: facts.stages.length - 1, slow: 1, pace: 1, number: 0, next: 0, clock: 0 });
     this.hall = new Practice(rig, L);
     this.hall.change(set);
     this.hall.hear = (type, p, e) => this.hear(type, p, e);
@@ -37,7 +38,12 @@ export class Lab {
     const last = facts.stages.length - 1;
     $('stage').max = last; $('stage').value = this.stage;
     $('marks').innerHTML = facts.stages.map((s, i) => `<li style="left:${(100 * i) / last}%">${s.steps ? amount(s.steps) : 'No practice'}</li>`).join('');
-    $('stage').addEventListener('input', (e) => { this.stage = +e.target.value; const p = this.hall.pupils[0]; if (p) { p.net = this.stage; this.hall.L.use(0, this.stage); p.score = { balls: 0, on: 0, streak: 0 }; } this.words(); });
+    $('stage').addEventListener('input', (e) => {
+      this.stage = +e.target.value;
+      if (this.rally) Object.assign(this.rally, { net: this.stage, best: 0 });
+      for (const p of this.view === 'row' ? [] : this.hall.pupils) { p.net = this.stage; this.hall.L.use(p.i, this.stage); p.score = { balls: 0, on: 0, streak: 0 }; }
+      this.words(); this.tally();
+    });
     $('view').addEventListener('pointerdown', (e) => { if (!$('lab').hidden) this.poke(e.clientX, e.clientY); });
     let tall = innerWidth < innerHeight * 0.8;
     addEventListener('resize', () => { const now = innerWidth < innerHeight * 0.8; if (now !== tall && !$('lab').hidden) this.arrange(); tall = now; }); // a phone has been turned: another number of robots fits
@@ -62,7 +68,7 @@ export class Lab {
     this.rally = null; this.hall.beat = null; this.tails.fresh = true;
     if (this.view === 'rally') { // six of the best, one ball
       this.shown = [];
-      this.rally = new Rally(this.hall, facts.stages.length - 1);
+      this.rally = new Rally(this.hall, this.stage);
       this.rally.tell = (type) => { if (type === 'over') this.hall.pupils.forEach((p) => (this.faces[p.i].goal = -0.4)); this.tally(); };
       this.hall.beat = () => this.rally.tick();
       this.words(); this.tally(); this.film.aim(this.shot(), 0, Infinity);
@@ -82,9 +88,11 @@ export class Lab {
     this.tags.forEach((t, i) => { const p = this.shown?.[i], f = facts.stages[p]; t.hidden = this.view !== 'row' || !f; if (f) { t.firstChild.textContent = share(f.exam[skill]); t.lastChild.textContent = f.steps ? `after ${amount(f.steps)} steps` : 'no practice'; } });
     // How it went, exam by exam: the stages at equal distances, what lies between them in its place.
     const at = (steps) => { let i = 0; while (i < last - 1 && steps > facts.stages[i + 1].steps) i++; const a = facts.stages[i].steps, b = facts.stages[i + 1].steps; return ((i + clamp((steps - a) / (b - a), 0, 1)) / last) * 1000; };
-    const points = (facts.curve ?? facts.stages.map((f) => ({ steps: f.steps, ...f.exam }))).map((p) => `${at(p.steps).toFixed(1)} ${(100 - (100 * p[skill][1]) / p[skill][0]).toFixed(2)}`);
+    const team = this.view === 'rally', top = Math.max(1, ...facts.stages.map((f) => (f.rally ? f.rally.touches / f.rally.rallies : 0))), high = (p) => (team ? (p.rally ? p.rally.touches / p.rally.rallies / top : 0) : p[skill][1] / p[skill][0]);
+    const list = facts.stages.map((f) => ({ steps: f.steps, rally: f.rally, ...f.exam })), points = (team ? list : (facts.curve ?? list)).map((p) => `${at(p.steps).toFixed(1)} ${(100 - 100 * high(p)).toFixed(2)}`);
+    $('gauge').textContent = team ? 'Touches per rally, by practice' : 'Balls on target, by practice';
     document.querySelector('#curve .line').setAttribute('d', `M${points.join('L')}`); document.querySelector('#curve .under').setAttribute('d', `M0 100L${points.join('L')}L1000 100Z`);
-    const dot = document.querySelector('#curve i'); dot.style.left = `${(100 * stage) / last}%`; dot.style.height = `${(100 * e[1]) / e[0]}%`;
+    const dot = document.querySelector('#curve i'); dot.style.left = `${(100 * stage) / last}%`; dot.style.height = `${100 * high(list[stage])}%`;
   }
   /** Somebody clicks on a robot: that is a push, away from the hand. */
   poke(x, y) {
@@ -106,9 +114,9 @@ export class Lab {
   }
   tally() {
     if (this.rally) {
-      const { run, best, touches } = this.rally;
+      const { run, best } = this.rally, e = facts.stages[this.stage].rally;
       $('exam').innerHTML = `<b>${run}</b>${run === 1 ? 'touch' : 'touches'} in a row<br>best so far ${best}`;
-      $('now').innerHTML = `<b>${touches}</b> since you came in`;
+      $('now').innerHTML = e ? `<b>${mean(e)}</b> on average in ${e.rallies.toLocaleString('en')} rallies` : '';
       return;
     }
     const p = this.hall.pupils[this.view === 'row' ? this.hall.count - 1 : 0].score;
@@ -116,9 +124,11 @@ export class Lab {
   }
   shot() {
     const aspect = innerWidth / innerHeight, tall = aspect < 0.8, sway = Math.sin(this.clock * 0.1), high = this.skill === 'spike' || this.skill === 'serve';
-    if (this.rally) { // the whole court from the side
-      const a = -1.25 + sway * 0.16, far = tall ? 9 : 7.4;
-      return { eye: [Math.cos(a) * far, Math.sin(a) * far * 0.86, tall ? 3.6 : 2.9], at: [0, 0, tall ? 0.6 : 0.95], fov: clamp((360 / Math.PI) * Math.atan(4.3 / far / Math.max(aspect, 0.4)), 32, 66) };
+    if (this.rally) {
+      // On a phone from behind the end line, otherwise the whole court from the side, next to the panel if that is open.
+      if (tall) return { eye: [-11, sway * 0.6, 5.2], at: [0.2, 0, this.panel.open ? -2.6 : 0.2], fov: clamp((360 / Math.PI) * Math.atan(3.1 / 9.4 / aspect), 40, 70) };
+      const a = -1.02 + sway * 0.14, far = 8.6, c = Math.cos(a), s = Math.sin(a), aside = this.panel.open ? 1.7 : 0;
+      return { eye: [c * far, s * far * 0.8, 4.3], at: [-s * aside, c * aside, 0.35], fov: clamp((360 / Math.PI) * Math.atan((aside ? 5.8 : 4.4) / far / aspect), 34, 68) };
     }
     if (this.view === 'row') { // from the other side, over the net
       const x = SPOT[this.skill] + (high ? 0.9 : 0.4), wide = (this.hall.count - 1) * 0.68 + 1.1, far = 4.9 - x;

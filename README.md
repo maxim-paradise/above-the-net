@@ -39,6 +39,7 @@ the same balls. A network of 230 KB feels 29 joints, sees the ball and drives 29
 physics simulation that runs in the page. Click a robot to push it.
 
 <!-- numbers -->
+<!-- /numbers -->
 
 The **control room** is for engineers: thirteen knobs from gravity to reaction delay to neurons switched off, each with
 hard stops, live measurements, and a test bench that plays a thousand new balls in a few seconds. How it is built, what

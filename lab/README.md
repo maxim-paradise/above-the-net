@@ -4,6 +4,7 @@ Four volleyball skills, learned by one small network in simulation and running l
 people who want to know how it is built, how good it really is, and where it breaks.
 
 <!-- numbers -->
+<!-- /numbers -->
 
 ## The system
 

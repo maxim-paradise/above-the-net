@@ -1,12 +1,13 @@
 """From checkpoints to the page: pack the networks, examine every stage, sweep the knobs, write down what came out.
 
-  python lab/release.py [--balls 3072] [--sweep 384] [--threads 8] <youngest checkpoint> ... <oldest checkpoint>
+  python lab/release.py [--balls 3072] [--sweep 384] [--minutes 240] [--threads 8] <youngest checkpoint> ... <oldest checkpoint>
 
 Nothing in lab/ changes unless the last stage beats the gate below, so a bad network cannot slip onto the page.
 """
 import argparse
 import hashlib
 import json
+import re
 import subprocess
 import sys
 import tempfile
@@ -23,9 +24,36 @@ def grade(what, nets, balls, threads):
   return json.loads(subprocess.run(["node", HERE / "grade.mjs", what, nets, str(balls), str(threads)], stdout=subprocess.PIPE, check=True).stdout)
 
 
+NAME = {"pass": "Receive", "set": "Set", "spike": "Spike", "serve": "Serve"}
+
+
+def steps_in_words(n):
+  return "none" if n == 0 else f"{n / 1e6:.0f} M" if n < 1e9 else f"{n / 1e9:.2f} B"
+
+
+def tables(out, second):
+  """The numbers for the two READMEs, so that nobody has to type them."""
+  stages = out["stages"]
+  share = lambda e: f"{100 * e[1] / e[0]:.1f} %"
+  short = ["| Practice, steps | " + " | ".join(NAME[k] for k in GATE) + " | Touches in a rally |", "|---|" + "--:|" * 5]
+  short += [f"| {steps_in_words(s['steps'])} | " + " | ".join(share(s["exam"][k]) for k in GATE) + f" | {s['rally']['touches'] / max(1, s['rally']['rallies']):.1f} |" for s in stages]
+  last, balls = stages[-1], stages[-1]["exam"]["pass"][0]
+  note = f"Balls on target, {balls:,} new ones per skill, no noise. Rallies are three against three, until the ball is lost; the longest had {last['rally']['best']} touches."
+  long = ["| Skill | On target | Balls touched | Falls | Off target on average |" + (" On target in MuJoCo |" if second else ""), "|---|--:|--:|--:|--:|" + ("--:|" if second else "")]
+  for k in GATE:
+    n, on, falls, miss, touched = last["exam"][k]
+    long.append(f"| {NAME[k]} | {on:,} of {n:,} = {100 * on / n:.1f} % | {touched:,} | {falls} | {miss:.2f} m |" + (f" {second[k][1]:,} of {second[k][0]:,} = {100 * second[k][1] / second[k][0]:.1f} % |" if second else ""))
+  return "\n".join(short) + "\n\n" + note, "\n".join(long)
+
+
+def write(path, text):
+  s = path.read_text()
+  path.write_text(re.sub(r"(<!-- numbers -->\n).*?(<!-- /numbers -->)", lambda m: m[1] + text + "\n" + m[2], s, flags=re.S))
+
+
 def main():
   a = argparse.ArgumentParser()
-  a.add_argument("--balls", type=int, default=3072); a.add_argument("--sweep", type=int, default=384); a.add_argument("--threads", type=int, default=8)
+  a.add_argument("--balls", type=int, default=3072); a.add_argument("--sweep", type=int, default=384); a.add_argument("--minutes", type=int, default=240); a.add_argument("--second", help="JSON from second.py: {skill: [balls, on target]}"); a.add_argument("--threads", type=int, default=8)
   a.add_argument("checkpoints", nargs="+")
   a = a.parse_args()
   steps, blob = [], b""
@@ -41,10 +69,16 @@ def main():
     share = last[skill][1] / last[skill][0]
     print(f"{skill:6s} {last[skill][1]} of {last[skill][0]} = {100 * share:.1f} %, {last[skill][2]} falls, {last[skill][3]:.2f} m off on average")
     if share < least: sys.exit(f"{skill} is below the gate of {100 * least:.0f} %, nothing written")
-  out = {"sha256": hashlib.sha256(blob).hexdigest(), "stages": [{"steps": n, "exam": exam[str(i)]} for i, n in enumerate(steps)]}
+  rally = grade("rally", nets, a.minutes, a.threads)
+  for i, r in rally.items(): print(f"stage {i}: {r['touches'] / max(1, r['rallies']):.1f} touches a rally, best {r['best']}, {r['rallies']} rallies")
+  out = {"sha256": hashlib.sha256(blob).hexdigest(), "stages": [{"steps": n, "exam": exam[str(i)], "rally": rally[str(i)]} for i, n in enumerate(steps)]}
   if a.sweep: out["sweep"] = grade("sweep", nets, a.sweep, a.threads)
+  second = json.loads(Path(a.second).read_text()) if a.second else None
+  if second: out["mujoco"] = second
   (HERE / "nets.bin").write_bytes(blob)
   (HERE / "results.json").write_text(json.dumps(out, separators=(",", ":")) + "\n")
+  short, long = tables(out, second)
+  write(HERE.parent / "README.md", short); write(HERE / "README.md", long + "\n\nAll stages:\n\n" + short)
 
 
 if __name__ == "__main__":

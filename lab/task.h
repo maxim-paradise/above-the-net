@@ -20,14 +20,26 @@ static const float TICK = 1.f / RATE;
 static const float NET_Z = 1.5f, COURT = 4.5f, WIDE_Y = 2.6f, REACH = 0.65f; // the net, half a court, and how far a team mate can reach
 static const float TO_Z[KINDS] = {1.38f, 1.70f, BALL_R, BALL_R}; // where a ball should come down again: at the setter, at the hitter, on the floor
 
-typedef struct { int n, frames, events; const int16_t *f; const float *e; float *fly; int ring; } Book; // ring: written while it is read, in the browser
+typedef struct { int n, frames, events; const int16_t *f; const float *e; float *fly; int ring; const int16_t *turn; } Book; // ring: written while it is read, in the browser
+enum { TURN = 2 + 16 * 36 }; // a coach who changes its mind: at picture [0] about all pictures after [0] + [1], and the sixteen it had in mind before
 FN const float *event(const Book *b, int session, int i) { return b->e + (session * b->events + (b->ring ? i % b->events : i)) * EVENT; }
-/** Reference pose number k of a session: pelvis place, turn (w x y z), joints. */
-FN void page(const Book *b, int session, int k, float *o) {
-  const int16_t *f = b->f + ((long)session * b->frames + (k < 0 ? 0 : b->ring ? k % b->frames : k >= b->frames ? b->frames - 1 : k)) * 36;
+FN void unpack(const int16_t *f, float *o) {
   for (int i = 0; i < 3; i++) o[i] = f[i] * (1 / 4000.f);
   for (int i = 3; i < 7; i++) o[i] = f[i] * (1 / 32767.f);
   for (int i = 7; i < 36; i++) o[i] = f[i] * (1 / 8000.f);
+}
+/** Reference pose number k of a session: pelvis place, turn (w x y z), joints. */
+FN void page(const Book *b, int session, int k, float *o) {
+  unpack(b->f + ((long)session * b->frames + (k < 0 ? 0 : b->ring ? k % b->frames : k >= b->frames ? b->frames - 1 : k)) * 36, o);
+}
+/** The same as the coach has it in mind at picture `now`: before it sees where a team mate's ball really goes, it is wrong. */
+FN void plan(const Book *b, int session, int now, int k, float *o) {
+  if (b->turn) for (int i = 0; i < b->events; i++) {
+    const int16_t *t = b->turn + ((long)session * b->events + i) * TURN;
+    if (t[0] < 0) break;
+    if (now < t[0] && k > t[0] + t[1] && k <= t[0] + t[1] + 16) { unpack(t + 2 + (k - t[0] - t[1] - 1) * 36, o); return; }
+  }
+  page(b, session, k, o);
 }
 
 // ---------------------------------------------------------------- a ball on its own
@@ -138,7 +150,7 @@ static void feel(Env *e, const Book *b, float *out) {
   real rp[3][3], ry[2][2], q[NJ], dq[NJ], ahead[NJ], rq[4], rv[3], ball[27];
   for (int l = 0; l < LANES; l++) {
     const int k = e->frame[l], ss = e->session[l];
-    page(b, ss, k, now); page(b, ss, k + 1, next); page(b, ss, k + 6, soon); page(b, ss, k + 16, then);
+    page(b, ss, k, now); page(b, ss, k + 1, next); plan(b, ss, k, k + 6, soon); plan(b, ss, k, k + 16, then);
     for (int i = 0; i < 3; i++) { AT(rp[0][i], l) = next[i]; AT(rp[1][i], l) = soon[i]; AT(rp[2][i], l) = then[i]; AT(rv[i], l) = (next[i] - now[i]) * RATE; }
     for (int i = 0; i < 4; i++) AT(rq[i], l) = next[3 + i];
     for (int i = 0; i < 2; i++) { const float *z = i ? then + 3 : soon + 3; AT(ry[i][0], l) = 1 - 2 * (z[2] * z[2] + z[3] * z[3]); AT(ry[i][1], l) = 2 * (z[1] * z[2] + z[0] * z[3]); }
