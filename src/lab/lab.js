@@ -38,6 +38,8 @@ export class Lab {
     $('marks').innerHTML = facts.stages.map((s, i) => `<li style="left:${(100 * i) / last}%">${s.steps ? amount(s.steps) : 'No practice'}</li>`).join('');
     $('stage').addEventListener('input', (e) => { this.stage = +e.target.value; const p = this.hall.pupils[0]; if (p) { p.net = this.stage; this.hall.L.use(0, this.stage); p.score = { balls: 0, on: 0, streak: 0 }; } this.words(); });
     $('view').addEventListener('pointerdown', (e) => { if (!$('lab').hidden) this.poke(e.clientX, e.clientY); });
+    let tall = innerWidth < innerHeight * 0.8;
+    addEventListener('resize', () => { const now = innerWidth < innerHeight * 0.8; if (now !== tall && !$('lab').hidden) this.arrange(); tall = now; }); // a phone has been turned: another number of robots fits
     this.panel = new Panel($('room'), this, files, facts.sweep);
     $('slow').onclick = () => { this.slow = this.slow === 1 ? 0.2 : 1; $('slow').setAttribute('aria-pressed', this.slow !== 1); sound.click(); };
   }
@@ -102,8 +104,8 @@ export class Lab {
       const x = SPOT[this.skill] + (high ? 0.9 : 0.4), wide = (this.hall.count - 1) * 0.68 + 1.1, far = 4.9 - x;
       return { eye: [4.9, sway * 0.7, 3.1], at: [x, sway * 0.15, high ? 1.02 : 0.86], fov: clamp((360 / Math.PI) * Math.atan(wide / far / Math.max(aspect, 0.5)), 26, 62) };
     }
-    const [x, y] = this.hall.pupils[0].pose.T, a = 2.45 + sway * 0.2, far = tall ? 4.7 : 3.9;
-    return { eye: [x + 0.9 + Math.cos(a) * far, y - Math.sin(a) * far, 1.5], at: [x + (high ? 1 : 0.6), y * 0.6, tall ? 0.7 : high ? 0.82 : 0.62], fov: tall ? 60 : 47 }; // the robot stands above the row of buttons
+    const [x, y] = this.hall.pupils[0].pose.T, a = 2.45 + sway * 0.2, half = tall && this.panel.open, far = half ? 6.4 : tall ? 4.7 : 3.9;
+    return { eye: [x + 0.9 + Math.cos(a) * far, y - Math.sin(a) * far, 1.5], at: [x + (high ? 1 : 0.6), y * 0.6, half ? -0.9 : tall ? 0.7 : high ? 0.82 : 0.62], fov: tall ? 60 : 47 }; // the robot stands above the row of buttons
   }
   /** One picture. Returns how much time has passed in the gym. */
   frame(real) {
