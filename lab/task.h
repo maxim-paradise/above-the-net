@@ -431,7 +431,7 @@ static void judge(Env *e, const Book *b) {
         const float miss = e->miss[l] = verdict(e, b, l);
         const Call c = e->call[l] = referee(e, b, l);
         e->judged[l] = 1;
-        reward += 2 * c.good + (e->fault[l] ? 0.4f : 1) * (4 * expf(-miss * miss / (0.4f * 0.4f)) + 4 * expf(-miss / 1.5f) + 2 * fmaxf(0, 1 - miss / 8));
+        reward += 2 * c.good + (e->fault[l] ? 0.4f : 1) * (4 * expf(-miss * miss / (0.4f * 0.4f)) + 3 * expf(-miss / 0.25f) + 4 * expf(-miss / 1.5f) + 2 * fmaxf(0, 1 - miss / 8));
         e->tally[kind][0][l]++; e->tally[kind][1][l]++; e->tally[kind][2][l] += !e->fault[l]; e->tally[kind][3][l] += c.good; e->sum[kind][l] += fminf(c.miss, 5);
       }
       // Never touched, or it got stuck on the robot.

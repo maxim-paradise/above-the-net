@@ -34,16 +34,22 @@ Three ideas hold it together:
 
 ## See them learn
 
-Behind the second door of the title screen is the lab. Robots with different amounts of practice stand in a row and get
-the same balls. A network of 230 KB feels 29 joints, sees the ball and drives 29 motors, fifty times a second, in a
-physics simulation that runs in the page. Click a robot to push it.
+Behind the third door of the title screen is the lab, and in there nothing is animated. Six robots play three against
+three in a physics simulation that runs in the page. Each of them is driven by the same small network: it feels 29
+joints, sees the ball and commands 29 motors, fifty times a second. A slider goes back in time, to the robots that had
+hardly practised, and to those that fall over before the first serve. Click a robot to push it.
+
+![Six learned robots in a rally](media/lab.jpg)
 
 <!-- numbers -->
 <!-- /numbers -->
 
+A coach shows the moves and shouts who plays where; the network has learned to do it with real motors, real balance and
+a ball that never comes quite as planned. It learned all of it on a laptop, in one night, without a graphics card.
+
 The **control room** is for engineers: thirteen knobs from gravity to reaction delay to neurons switched off, each with
 hard stops, live measurements, and a test bench that plays a thousand new balls in a few seconds. How it is built, what
-counts as a hit and how to train it yourself: [lab/README.md](lab/README.md).
+counts as a hit, where it breaks and how to train it yourself: [lab/README.md](lab/README.md).
 
 ## Run it
 
@@ -61,7 +67,8 @@ npm run build:single  # dist-single/index.html, the whole game in one file that 
   kinematics are tested against MuJoCo.
 - In a match the movements are **not** learned. They are procedural: key poses, stepping and jumping rules, and inverse
   kinematics that put the hands on the ball within joint limits.
-- In the lab they **are**: nothing is animated there, a network drives 29 motors in a physics simulation.
+- In the lab they **are**: a network drives 29 motors in a physics simulation. It corrects a plan that a coach makes from
+  the same procedural movements, it knows exactly where the ball is, and nobody has tried it on a real robot.
 - The ball flies with gravity, drag and spin, gives way when it is hit, pushes the arms back and bounces off bodies.
 
 ## How it is made
@@ -80,7 +87,7 @@ npm run build:single  # dist-single/index.html, the whole game in one file that 
 | `lab/` | the physics simulator, the trainer and the exams, in plain C |
 | `src/lab/` | the coach, the practice hall, the control room and its test bench |
 
-The whole game is about 0.5 MB to download and has no runtime dependencies. `stage.html` is a workbench for light and
+The game is about 0.5 MB to download, the lab another 1.5 MB when somebody opens it, and there are no runtime dependencies. `stage.html` is a workbench for light and
 poses, it is not part of the build.
 
 Rebuilding the assets is optional:
