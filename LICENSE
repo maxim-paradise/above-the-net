@@ -19,7 +19,3 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
-
-The robot model in model/g1.bin and model/g1.json is derived from the Unitree G1
-description and stays under the BSD 3-Clause License, see model/LICENSE. The fonts in
-src/ui/fonts stay under the SIL Open Font License, see the files next to them.
