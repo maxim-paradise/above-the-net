@@ -1,0 +1,125 @@
+// A rally: six robots, two teams, one ball, and nothing but networks. Serve, receive, set, spike, and over again.
+// Every robot has a simulator of its own, so the ball changes hands: what leaves one robot is what the next one gets,
+// with its real speed and spin. The coach only says who plays and where to. It plans the next touch from the planned
+// one, and once more when the ball is really on its way.
+import { Flight, shoot } from '../match/ball.js';
+import { random, WIDE } from '../match/court.js';
+import { AHEAD, order, over, KIND, RATE, SPOT } from './coach.js';
+
+const HIGH = { pass: 0.68, set: 1.36, spike: 1.65 }, NEXT = { serve: 'pass', pass: 'set', set: 'spike', spike: 'pass' }; // the steps of a rally
+// What can be done at each step, and by whom: a ball too low for the hands is played with the arms, a bad set goes over the net somehow.
+const WAYS = { pass: [['pass', [0, 2, 1]]], set: [['set', [1]], ['pass', [1, 2, 0]]], spike: [['spike', [2]], ['pass', [2, 0, 1]]] };
+// Where the three stand, seen from their own side: x to the net, y to the left.
+export const HOME = [{ x: -3.1, y: 0.25, yaw: 0 }, { x: -0.95, y: 1.25, yaw: -1.35 }, { x: -2.35, y: -1.1, yaw: 0 }];
+const HIT = [-0.62, -1.0]; // where the attack meets the ball
+// How the ball really leaves, compared with what was asked for (ahead, left, up in m/s). The coach goes on learning it during play.
+const HABIT = { serve: [-0.6, 0, -0.45], pass: [0, 0, -0.3], set: [0, 0, -0.5], spike: [-0.3, 0, -0.1] };
+/** v plus b, given along the way v goes. */
+const lean = (v, b, k = 1) => { const l = Math.hypot(v[0], v[1]) || 1, c = v[0] / l, s = v[1] / l; return [v[0] + k * (c * b[0] - s * b[1]), v[1] + k * (s * b[0] + c * b[1]), v[2] + k * b[2]]; };
+const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a)), clip = (v, m) => Math.min(m, Math.max(-m, v));
+
+export class Rally {
+  constructor(hall, net) {
+    Object.assign(this, { hall, net, serving: 0, number: 0, run: 0, best: 0, rallies: 0, touches: 0, wait: 0.8, state: 'pause', tell: () => {} });
+    this.habit = structuredClone(HABIT); this.deep = 1.9;
+    this.seat();
+  }
+  /** Six robots; robot 0 to 2 play on the left. */
+  seat() {
+    this.hall.seat([0, 1].flatMap((side) => HOME.map((h, role) => ({ ...this.place(side, role === 0 && side === this.serving ? { ...h, x: SPOT.serve } : h), net: this.net }))));
+  }
+  place(side, { x, y, yaw }) { return side ? { x: -x, y: -y, yaw: wrap(yaw + Math.PI) } : { x, y, yaw }; }
+  spot(side, role) { return this.place(side, HOME[role]); }
+  /** Who plays the next ball, when, where, and how should it leave? The best answer first, then what a player would do in need. */
+  plan(step, side, flight, from) {
+    for (const [kind, roles] of WAYS[step]) for (const role of roles) { const o = this.touch(step, kind, side, role, flight, from); if (o) return o; }
+    return null;
+  }
+  touch(step, kind, side, role, flight, from) {
+    const p = this.hall.pupils[side * 3 + role], t = flight.falls(HIGH[kind], from), m = side ? -1 : 1, front = side ? Math.PI : 0;
+    if (t === null || p.mode !== 'live' || p === this.by?.p) return null;
+    const at = flight.at(t), c = p.coach, left = t - this.now - AHEAD, there = this.told?.p === p && this.told.kind === kind; // it may be on its way already
+    const [x, y] = kind === 'spike' ? HIT.map((v) => v * m) : there ? this.told.at : [c.x + 0.3 * Math.cos(c.yaw), c.y + 0.3 * Math.sin(c.yaw)], off = Math.hypot(at[0] - x, at[1] - y);
+    if (off > (kind === 'spike' ? 0.8 : Math.min(2.4, (kind === 'set' ? 0.3 : 0.55) + 1.5 * left)) || left < (kind === 'spike' ? 0.55 : 0.12) || at[0] * m > -0.3 || Math.abs(at[1]) > WIDE + 1) return null;
+    const foe = this.spot(1 - side, 0);
+    if (kind === 'spike') {
+      const net = Math.abs(at[0]), aim = front + clip(wrap(Math.atan2(foe.y - at[1], foe.x - at[0]) - front), 0.4), far = Math.min(net + 3.9, Math.hypot(foe.x - at[0], foe.y - at[1]) + 0.45);
+      const shot = over(at, front, aim, net, far, 0.3);
+      return { step, kind, side, p, t, at, flight, to: shot.to, wish: shot.out, out: lean(shot.out, this.habit.spike, -1), face: front, net };
+    }
+    const to = step === 'pass' ? [...this.xy(side, 1), HIGH.set] : step === 'set' ? [HIT[0] * m, HIT[1] * m, HIGH.spike] : [foe.x - 0.5 * m, foe.y, 0.9], d = Math.hypot(to[0] - at[0], to[1] - at[1]);
+    const v = flight.velocity(t), way = Math.atan2(to[1] - at[1], to[0] - at[0]), base = kind === 'pass' ? Math.atan2(-v[1], -v[0]) : role === 1 ? this.spot(side, 1).yaw : c.yaw;
+    const wish = shoot(0, at, to, step === 'set' ? 1.2 : Math.max(1.12, d * 0.3)).v0;
+    return { step, kind, side, p, t, at, flight, wish, out: lean(wish, this.habit[kind], -1), to, face: base + wrap(way - base) * (kind === 'pass' ? 0.35 : 0.6), net: 0 };
+  }
+  xy(side, role) { const { x, y } = this.spot(side, role); return [x, y]; }
+  /** Tell a robot's coach. `now` is this rally's clock, the coach has one of its own. */
+  order(o, now) {
+    const { p } = o, shift = p.age / RATE - now, { t0, p0, v0, w } = o.flight, flight = new Flight(t0 + shift, p0, v0, w);
+    order(p.coach, o.kind, { t: o.t + shift, at: o.at, flight, out: o.out, face: o.face });
+    p.busy = o.t + (o.kind === 'spike' ? 0.62 : 0.42);
+    const back = this.spot(o.side, p.i % 3), id = (p.job = (p.job ?? 0) + 1);
+    p.coach.at(p.busy + shift, () => { if (p.job !== id) return; p.coach.move(back.x, back.y, { speed: 1.6, face: back.yaw }); p.coach.crouchGoal = 1; });
+    return shift;
+  }
+  /** The next touch as it should come, so that its robot can start to move. */
+  expect(o) {
+    const step = NEXT[o.step], side = o.step === 'serve' || o.step === 'spike' ? 1 - o.side : o.side;
+    this.next = { step, side }; this.told = null;
+    const next = this.plan(step, side, new Flight(o.t, o.at, o.wish));
+    if (next) { this.order(next, this.now); this.told = next; }
+  }
+  /** Not your ball after all. */
+  drop({ p }) {
+    const c = p.coach, back = this.spot(p.i < 3 ? 0 : 1, p.i % 3);
+    if (p.mode !== 'live' || (c.jump && c.now > c.jump.off - 0.35)) return;
+    c.rebase(0.3); c.act = c.jump = null; c.steps = []; p.job++; p.busy = 0;
+    c.move(back.x, back.y, { speed: 1.6, face: back.yaw }); c.crouchGoal = 1;
+  }
+  serve() {
+    const { hall } = this, side = this.serving, p = hall.pupils[side * 3], shift = p.age / RATE - this.now;
+    p.coach.spot = this.spot(side, 0); // after the serve it takes its place in the field
+    this.next = this.told = this.by = null; this.run = 0; this.state = 'serve'; this.rallies++;
+    const to = this.spot(1 - side, 0), m = side ? -1 : 1;
+    p.coach.strict = true; p.coach.mark = [to.x + this.deep * m, to.y]; // a ball that comes down behind the receiver
+    p.coach.drill('serve', hall.ahead(p), random(++this.number * 7919 + 5), (b) => {
+      hall.send(p, b);
+      this.by = { step: 'serve', kind: 'serve', side, p, t: b.hit - shift, at: b.at, out: b.out, wish: lean(b.out, this.habit.serve) };
+      this.expect(this.by); this.state = 'play';
+    });
+  }
+  /** The ball has left somebody's hands: from now on it is the next one's. */
+  pass() {
+    const { p } = this.by, s = p.now, { step, side } = this.next, ball = [0, 1, 2].map((i) => s[36 + i]), v = [0, 1, 2].map((i) => s[39 + i]), w = [0, 1, 2].map((i) => s[42 + i]);
+    // What was asked for, what came out.
+    const { out, kind } = this.by, h = this.habit[kind], l = Math.hypot(out[0], out[1]) || 1, d = v.map((k, i) => k - out[i]), miss = [(d[0] * out[0] + d[1] * out[1]) / l, (d[1] * out[0] - d[0] * out[1]) / l, d[2]];
+    if (Math.hypot(...miss) < 3) for (let i = 0; i < 3; i++) h[i] += 0.15 * (miss[i] - h[i]);
+    this.run++; this.touches++; this.best = Math.max(this.best, this.run); this.tell('touch', this.by);
+    const o = this.plan(step, side, new Flight(this.now, ball, v, w), this.now + 0.2);
+    if (this.told && this.told.p !== o?.p) this.drop(this.told);
+    if (!o) return this.over();
+    if (this.by.step === 'serve') this.deep = Math.min(2.6, Math.max(0.6, this.deep + 0.3 * (Math.abs(this.spot(side, 0).x) + 0.3 - Math.abs(o.at[0]))));
+    const shift = this.order(o, this.now);
+    this.hall.send(o.p, { kind: KIND[o.kind], start: this.now + shift, hit: o.t + shift, p0: ball, v0: v, w, at: o.at, out: o.out, to: o.to, face: o.face, net: o.net });
+    this.last = p; this.by = o; this.expect(o);
+  }
+  over() { this.state = 'pause'; this.wait = 2.2; this.tell('over', this.run); }
+  /** Fifty times a second, after the simulator. */
+  tick() {
+    const { hall, by } = this;
+    this.now = (this.now ?? 0) + 1 / RATE;
+    if (this.state === 'play') {
+      const s = by.p.now, gone = this.now - by.t;
+      if (this.last && by.p.now[77] < 0.5) { this.last.balls[0].live = false; this.last = null; } // one ball, not two
+      if (by.p.mode !== 'live' || by.p.balls[0].off) this.over();
+      else if (s[78] && s[76] === 0 && gone > -0.1) this.pass();
+      else if (gone > 0.25) this.over();
+    } else if (this.state === 'pause' && (this.wait -= 1 / RATE) <= 0) {
+      if (hall.pupils.some((p) => p.mode !== 'live' || p.age < 40 || this.now < (p.busy ?? 0))) return;
+      this.serving = this.rallies % 2;
+      const p = hall.pupils[this.serving * 3], home = this.place(this.serving, { ...HOME[0], x: SPOT.serve }), far = Math.hypot(p.coach.x - home.x, p.coach.y - home.y);
+      if (far > 0.15 || Math.abs(wrap(p.coach.yaw - home.yaw)) > 0.15) { p.coach.move(home.x, home.y, { speed: 1.6, face: home.yaw }); this.wait = 0.3; return; } // back to the line
+      this.serve();
+    }
+  }
+}

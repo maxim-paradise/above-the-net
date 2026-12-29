@@ -138,6 +138,7 @@ export class Practice {
     this.part = 0; this.tick++; cost.ticks++;
     L.grade(n);
     for (const p of this.pupils) this.after(p);
+    this.beat?.();
   }
   touch(p) {
     const force = p.now[76];

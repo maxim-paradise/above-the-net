@@ -4,10 +4,11 @@ import { Player } from '../motion/skills.js';
 import { clamp, G, lerp, smooth } from '../motion/body.js';
 import { curve, READY, Track, upper } from '../motion/poses.js';
 import { L_HAND, Pose, R_HAND, reach } from '../rig.js';
-import { shoot } from '../match/ball.js';
+import { Flight, shoot } from '../match/ball.js';
 import { NET, R } from '../match/court.js';
 
 export const RATE = 50; // pictures of the coach per second; the network decides as often
+export const AHEAD = 0.36; // seconds between the coach and the robot in the lab
 export const KIND = { pass: 0, set: 1, spike: 2, serve: 3 };
 export const SPOT = { pass: -3.1, set: -2.4, spike: -1.77, serve: -4.95 }; // where on the court each skill is practised, metres from the net
 // A bounce changes the speed of a ball by FIRM times the speed at which it meets the arms, which are light and give way,
@@ -202,13 +203,18 @@ export class Coach extends Player {
       else this.move(x + C * u[0] - S * u[1], y + S * u[0] + C * u[1], { speed: pace, face: yaw + u[2] });
       this.crouchGoal = 1;
     });
+    // A ball from a team mate: the coach gets ready for the one that was planned, and looks again once the real one is
+    // on its way. By then a third of a second is gone, because that is how far the coach is ahead.
+    const relay = this.relay && kind !== 'serve', call = t, long = (a, b, c, d) => (relay ? rng.range(c, d) : rng.range(a, b));
+    if (relay) t += rng.range(0.25, 0.9);
     if (kind === 'serve') {
       this.move(this.x + this.vx * 0.1, this.y + this.vy * 0.1, { speed: 1.5, face: f });
       this.hold(f); this.crouchGoal = 0;
       this.at(t + 0.6, (now) => {
         const { x, y } = this, release = now + 0.57, hit = release + TOSS, side = rng.range(-0.12, 0.12), run = rng.range(0.75, 1);
         const p = [x + c * run - s * side, y + s * run + c * side, rng.range(1.6, 1.7)], top = [x + c * 0.33, y + s * 0.33, 1.36], flight = shoot(release, top, p, TOSS);
-        const net = this.strict ? -p[0] / c : rng.range(3.4, 4.2), { out, to } = over(p, f, f + rng.range(-0.2, 0.2), net, net + rng.range(1.2, 3.8), rng.range(0.05, 0.35)), start = release + 0.04; // by then it is out of the hands
+        const net = this.strict ? -p[0] / c : rng.range(3.4, 4.2), { mark } = this, aim = mark ? f + clamp(wrap(Math.atan2(mark[1] - p[1], mark[0] - p[0]) - f), -0.25, 0.25) : f + rng.range(-0.2, 0.2);
+        const { out, to } = over(p, f, aim, net, mark ? Math.hypot(mark[0] - p[0], mark[1] - p[1]) : net + rng.range(1.2, 3.8), mark ? 0.42 : rng.range(0.05, 0.5)), start = release + 0.04; // by then it is out of the hands
         made({ kind: KIND.serve, start, hit, p0: flight.at(start), v0: flight.velocity(start), w: [0, 0, 0], at: p, out, to, face: f, net });
         order(this, kind, { t: hit, at: p, flight, out, face: f, start: { x, y } });
         after(hit + 0.62);
@@ -219,32 +225,32 @@ export class Coach extends Player {
     const turn = this.strict ? [f, f] : [f * 0.4, f * 0.3];
     for (let n = 0; ; n++) {
       if (kind === 'pass') {
-        T = rng.range(0.8, 1.35);
+        T = long(0.8, 1.35, 0.85, 1.5);
         const reach = Math.max(0, T - 0.42) * 1.25, a = rng.range(0, 2 * Math.PI), r = reach * Math.sqrt(rng());
         p = [...here(0.42 + 0.8 * Math.cos(a) * r, Math.sin(a) * r), rng.range(0.58, 0.78)];
         const far = rng.range(3.5, 8), side = turn[0] + rng.range(-0.45, 0.45), to = polar(turn[1] + rng.range(-0.75, 0.75), rng.range(1.4, 3.6));
         from = [p[0] + Math.cos(side) * far, p[1] + Math.sin(side) * far, rng.range(0.95, 2.4)];
         w = [rng.range(-6, 6), rng.range(-25, 8), rng.range(-8, 8)];
         q = [p[0] + to[0], p[1] + to[1], 1.38];
-        out = shoot(0, p, q, rng.range(0.86, 1.08)).v0;
+        out = shoot(0, p, q, long(0.86, 1.08, 0.95, 1.25)).v0;
         const incoming = Math.atan2(from[1] - p[1], from[0] - p[0]);
         face = incoming + wrap(Math.atan2(to[1], to[0]) - incoming) * 0.35;
       } else if (kind === 'set') {
-        T = rng.range(0.78, 1.06);
+        T = long(0.78, 1.06, 0.95, 1.25);
         const reach = Math.max(0, T - 0.38) * 1.1, a = rng.range(0, 2 * Math.PI), r = reach * Math.sqrt(rng());
         p = [...here(0.16 + Math.cos(a) * r, Math.sin(a) * r), rng.range(1.3, 1.42)];
         const o = polar(f + rng.range(-1.9, 1.9), rng.range(1.4, 3.6)), to = polar(f + rng.range(-0.9, 0.9), rng.range(0.9, 2.8));
         from = [p[0] + o[0], p[1] + o[1], rng.range(0.68, 1.4)];
         q = [p[0] + to[0], p[1] + to[1], 1.7];
-        out = shoot(0, p, q, rng.range(0.74, 1.0)).v0;
+        out = shoot(0, p, q, long(0.74, 1.0, 0.95, 1.3)).v0;
         face = f + wrap(Math.atan2(to[1], to[0]) - f) * 0.6;
       } else {
-        T = rng.range(1.0, 1.24);
+        T = long(1.0, 1.24, 1.05, 1.35);
         net = rng.range(0.45, 0.8);
         p = [...here(this.strict ? -this.goal.x / c - net : rng.range(0.85, 1.45), rng.range(-0.3, 0.3)), rng.range(1.6, 1.7)];
         const o = polar(f + (rng() < 0.5 ? 1 : -1) * rng.range(0.9, 1.9), rng.range(1, 2.8));
         from = [p[0] + o[0], p[1] + o[1], rng.range(1.0, 1.5)];
-        ({ out, to: q } = over(p, f, f + rng.range(-0.4, 0.4), net, net + rng.range(2.2, 4)));
+        ({ out, to: q } = over(p, f, f + rng.range(-0.4, 0.4), net, net + rng.range(2.2, 4), relay ? rng.range(0, 0.35) : 0));
       }
       flight = shoot(t, from, p, T, w);
       if (!this.strict || n > 30) break;
@@ -254,7 +260,11 @@ export class Coach extends Player {
     }
     const hit = t + T, wait = kind === 'spike' ? 0.62 : 0.42;
     made({ kind: KIND[kind], start: t, hit, p0: flight.p0, v0: flight.v0, w, at: p, out, to: q, face: f, net });
-    this.at(t + (kind === 'spike' ? 0 : rng.range(0.04, 0.12)), () => order(this, kind, { t: hit, at: p, flight, out, face }));
+    if (relay) {
+      const off = rng.range(0, kind === 'spike' ? 0.4 : 0.2 + 0.7 * (T - AHEAD)), plan = new Flight(t, from, flight.v0.map((v) => v + rng.range(-off, off)), w), guess = plan.falls(p[2], t + 0.5);
+      if (guess !== null) this.at(call, () => order(this, kind, { t: guess, at: plan.at(guess), flight: plan, out, face }));
+    }
+    this.at(t + (relay ? rng.range(AHEAD, AHEAD + 0.06) : kind === 'spike' ? 0 : rng.range(0.04, 0.12)), () => order(this, kind, { t: hit, at: p, flight, out, face }));
     after(hit + wait);
     return hit + wait + (kind === 'spike' ? 1.35 : 0.85);
   }
