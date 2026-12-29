@@ -14,9 +14,56 @@
     <meta property="og:image" content="https://volley.raksky.com/og.jpg" />
     <meta name="twitter:card" content="summary_large_image" />
     <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%23e8481c'/%3E%3Ccircle cx='16' cy='11.5' r='6.5' fill='%23f6ead0'/%3E%3Cpath d='M4 22h24M4 26.5h24M9.5 22v4.5M16 22v4.5M22.500 22v4.5' stroke='%23f6ead0' stroke-width='1.8'/%3E%3C/svg%3E" />
+    <style>
+      /* The loading screen stands on its own: it is there before the rest of the page has arrived. */
+      #load { position: fixed; inset: 0; z-index: 9; display: grid; place-content: center; justify-items: center; gap: 26px; background: radial-gradient(120% 90% at 22% -10%, #6b3413, rgba(28, 17, 11, 0) 70%), #1c110b; color: #f6ead0; font: 600 21px/1.35 'Sofia', 'Arial Narrow', 'Helvetica Neue', sans-serif; text-align: center; transition: opacity 0.6s 0.14s; }
+      #load .court { position: relative; width: 216px; height: 184px; }
+      #load .net { position: absolute; left: 0; top: 84px; width: 216px; height: 100px; }
+      #load .climb, #load .bob, #load .spin { width: 58px; height: 58px; will-change: transform; }
+      #load .climb { position: absolute; left: 79px; top: 14px; transform: translateY(calc((1 - var(--p, 0)) * 104px)); transition: transform 0.45s cubic-bezier(0.3, 0.7, 0.3, 1); }
+      #load .bob { animation: bob 0.46875s cubic-bezier(0.25, 0.6, 0.45, 1) infinite alternate; }
+      #load .spin { animation: spin 3.75s linear infinite; }
+      #load p { max-width: min(420px, calc(100vw - 48px)); text-wrap: balance; }
+      #load b { display: inline-block; min-width: 2.7em; text-align: left; font-weight: 600; font-variant-numeric: tabular-nums; }
+      #load button { margin-top: 18px; min-height: 48px; padding: 0 24px; border: 0; border-radius: 7px; background: #e8481c; color: #fff6e6; font: inherit; font-weight: 700; cursor: pointer; }
+      #load button:focus-visible { outline: 3px solid #f6ead0; outline-offset: 3px; }
+      #load .court, #load p { transition: opacity 0.22s; }
+      #load.done { opacity: 0; pointer-events: none; }
+      #load.done .court, #load.done p { opacity: 0; }
+      #load.done .climb { transform: translateY(-46px); }
+      #load.failed .bob, #load.failed .spin { animation: none; }
+      #load.failed .climb { transform: translateY(112px); }
+      @keyframes bob { to { transform: translateY(-13px); } }
+      @keyframes spin { to { transform: rotate(360deg); } }
+      @media (prefers-reduced-motion: reduce) { #load .bob, #load .spin { animation: none; } #load.done .climb { transform: none; } }
+    </style>
     <link rel="stylesheet" href="/src/ui/style.css" />
   </head>
   <body class="loading">
+    <div id="load" role="progressbar" aria-label="Loading the game" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+      <div class="court" aria-hidden="true">
+        <svg class="net" viewBox="0 0 216 100" fill="none" stroke="#f6ead0"><path opacity="0.26" stroke-width="1.5" d="M12 10v88M36 10v88M60 10v88M84 10v88M108 10v88M132 10v88M156 10v88M180 10v88M204 10v88M0 32h216M0 54h216M0 76h216M0 98h216" /><path stroke-width="9" d="M0 5h216" /></svg>
+        <div class="climb"><div class="bob"><div class="spin"><svg viewBox="-50 -50 100 100"><circle r="48" fill="#f6ead0" /><g id="seam" fill="none" stroke="#1c110b" stroke-width="4.5" stroke-linecap="round"><path d="M0 0C3-19 17-34 40-26M17-6C22-15 32-19 46-13M-9-13C-5-31 7-43 22-43" /></g><use href="#seam" transform="rotate(120)" /><use href="#seam" transform="rotate(240)" /></svg></div></div></div>
+      </div>
+      <p>Loading <b>0%</b></p>
+      <noscript>This game needs JavaScript.</noscript>
+    </div>
+    <script>
+      // Until the game runs, whatever goes wrong is told here instead of leaving an empty screen.
+      (() => {
+        const fail = (e) => {
+          const box = document.getElementById('load');
+          if (window.ready || !box || box.classList.contains('failed')) return;
+          const why = String(e.reason?.message ?? e.message ?? ''), again = document.createElement('button');
+          box.classList.add('failed');
+          box.querySelector('p').textContent = /webgl/i.test(why) ? 'This game needs WebGL 2, and this browser does not offer it.' : 'The game did not load. Check your connection and try again.';
+          again.type = 'button'; again.textContent = 'Try again'; again.onclick = () => location.reload();
+          box.append(again);
+        };
+        addEventListener('error', fail, true);
+        addEventListener('unhandledrejection', fail);
+      })();
+    </script>
     <canvas id="view" aria-label="Volleyball match between robots in a school gym"></canvas>
     <div id="fade"></div>
     <div id="ui">

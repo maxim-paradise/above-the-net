@@ -16,20 +16,46 @@ import { Sound } from './sound/sound.js';
 import { Input } from './input.js';
 
 const $ = (id) => document.getElementById(id), body = document.body;
+/** The ball on the loading screen climbs from the floor (0) to above the net (1). */
+const loading = (p) => { const e = $('load'), n = Math.round(p * 100); e.style.setProperty('--p', p); e.setAttribute('aria-valuenow', n); e.querySelector('b').textContent = n + '%'; };
 /** An asset is a file next to the page, or a part of the page itself in the single-file build. */
-const bytes = async (uri) => (uri.startsWith('data:') ? Uint8Array.from(atob(uri.slice(uri.indexOf(',') + 1)), (c) => c.charCodeAt(0)) : new Uint8Array(await (await fetch(uri)).arrayBuffer()));
+async function bytes(uri, got) {
+  if (uri.startsWith('data:')) return Uint8Array.from(atob(uri.slice(uri.indexOf(',') + 1)), (c) => c.charCodeAt(0));
+  const answer = await fetch(uri), size = +answer.headers.get('content-length');
+  if (!answer.ok) throw new Error(`${uri}: ${answer.status}`);
+  if (!got || !size || !answer.body) return new Uint8Array(await answer.arrayBuffer());
+  const parts = [];
+  let n = 0;
+  for (const reader = answer.body.getReader(); ;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    parts.push(value); n += value.length;
+    got(Math.min(n / size, 1));
+  }
+  const all = new Uint8Array(n);
+  parts.reduce((o, part) => (all.set(part, o), o + part.length), 0);
+  return all;
+}
 const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
 const store = { get(k, d) { try { return localStorage.getItem('above-the-net.' + k) ?? d; } catch { return d; } }, set(k, v) { try { localStorage.setItem('above-the-net.' + k, v); } catch { /* private window */ } } };
-const paint = () => new Promise((r) => requestAnimationFrame(() => setTimeout(r, 0)));
+/** Let the screen show what has changed. A page in the background draws no frames: go on without it. */
+const paint = () => new Promise((r) => { requestAnimationFrame(() => setTimeout(r, 0)); setTimeout(r, 250); });
 
 // ---------------------------------------------------------------- set the scene
-const [robot, hall] = await Promise.all([g1Data, gymData].map(bytes).concat([['Dela', dela], ['Sofia', sofia]].map(async ([name, uri]) => {
+const share = [0, 0], files = [g1Data, gymData];
+loading(0.08);
+const [robot, hall] = await Promise.all(files.map((uri, i) => bytes(uri, (k) => { share[i] = k; loading(0.08 + 0.3 * (share[0] + share[1])); })).concat([['Dela', dela], ['Sofia', sofia]].map(async ([name, uri]) => {
   try { document.fonts.add(await new FontFace(name, (await bytes(uri)).buffer, name === 'Sofia' ? { weight: '100 1000' } : {}).load()); } catch { /* the fallback fonts are fine */ }
 })));
+loading(0.7);
 await paint();
+const manual = new URLSearchParams(location.search).has('still');
 const phone = matchMedia('(pointer: coarse)').matches, wanted = new URLSearchParams(location.search).get('quality');
-if (new URLSearchParams(location.search).has('still')) window.keepDrawing = true;
+if (manual) window.keepDrawing = true;
+loading(0.8);
 const rig = new Rig(meta), world = new World($('view'), hall, QUALITY[wanted] ?? (phone ? QUALITY.low : QUALITY.high));
+loading(0.88);
+await paint();
 const actors = new Actors(world, robot), tails = new Tails(world, 8), streak = new Streak(world), cues = new Cues(world);
 const film = new Cameraman(world.camera), sound = new Sound(), input = new Input($('view'));
 const resize = () => world.resize(innerWidth, innerHeight);
@@ -454,11 +480,15 @@ begin({ user: null, level: 1, target: 25 });
 sound.hush(0.4);
 postcard.t = clock;
 film.aim(shotNow(), 0, Infinity);
+loading(0.95);
+await paint();
 frame(1 / 60);
+loading(1);
 body.classList.remove('loading');
 $('play').disabled = $('watch').disabled = false;
+$('load').classList.add('done');
+if (manual) $('load').remove(); else setTimeout(() => $('load').remove(), 800);
 let last = performance.now();
-const manual = new URLSearchParams(location.search).has('still');
 if (!manual) requestAnimationFrame(function loop(now) {
   const real = Math.min((now - last) / 1000, 0.25);
   last = now;
