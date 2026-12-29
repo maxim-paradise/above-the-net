@@ -90,7 +90,7 @@ function begin({ user, level = game.level, target = game.target, seed = (Math.ra
   score();
   $('rally').classList.remove('on');
 }
-const progress = () => (game.mode === 'title' ? 0.3 + 0.3 * (0.5 - 0.5 * Math.cos(clock * 0.03)) : match.phase === 'over' ? 1 : 0.85 * clamp(Math.max(...match.score) / Math.max(1, match.target - 1), 0, 1));
+const progress = () => (game.mode === 'title' || game.mode === 'lab' ? 0.3 + 0.3 * (0.5 - 0.5 * Math.cos(clock * 0.03)) : match.phase === 'over' ? 1 : 0.85 * clamp(Math.max(...match.score) / Math.max(1, match.target - 1), 0, 1));
 
 // ---------------------------------------------------------------- words
 const fade = (on) => $('fade').classList.toggle('on', on);
@@ -397,7 +397,8 @@ function frame(real) {
   clock += dt; age += real;
   if (queue.length) { const due = queue.filter((q) => q.t <= age); queue = queue.filter((q) => q.t > age); due.forEach((q) => q.fn()); }
   let sim = 0;
-  if (replay?.on) sim = show(dt);
+  if (game.mode === 'lab') sim = lab.frame(dt);
+  else if (replay?.on) sim = show(dt);
   else {
     if (game.mode === 'play' && game.user !== null) point();
     sim = dt * pace(dt);
@@ -434,7 +435,7 @@ function frame(real) {
   film.apply(dt, calm);
   mark(sim, dt);
   world.look.focus += ((match.cue?.kind === 'spike' && speed < 0.6 && game.mode === 'play' && !replay?.on ? 1 : replay?.on ? 0.35 : 0) - world.look.focus) * (1 - Math.exp(-dt * 7));
-  const alive = !game.paused && !replay?.on && (match.phase === 'toss' || match.phase === 'rally');
+  const alive = !game.paused && !replay?.on && game.mode !== 'lab' && (match.phase === 'toss' || match.phase === 'rally');
   sound.tick(match.t, match.beat0, alive ? speed : 0, alive);
   sound.cicadas(evening, !alive && !game.paused);
   world.render({ evening, time: clock });
@@ -459,10 +460,29 @@ function enter(user) {
     document.activeElement?.blur?.();
   });
 }
+let lab = null;
+/** The lab brings its own simulator and networks: they are fetched when somebody wants to see it. */
+async function learn(pro = false) {
+  if (game.mode === 'lab') { lab.pro(); sound.click(); return; }
+  sound.wake(); sound.click();
+  $('learn').disabled = $('pro').disabled = true; $('learn').textContent = 'One moment';
+  try {
+    lab ??= await (await import('./lab/lab.js')).Lab.open(bytes, { rig, actors, tails, film, sound, world, project });
+    $('title').classList.add('gone'); fade(true);
+    after(0.38, () => {
+      game.mode = 'lab'; game.paused = false; body.classList.add('playing', 'lab'); cues.hide(); hint(null);
+      $('lab').hidden = false; lab.arrange(); if (pro) lab.pro(true); sound.hush(1); fade(false); document.activeElement?.blur?.();
+    });
+    $('learn').textContent = 'See them learn';
+  } catch (e) { console.error(e); $('learn').textContent = 'The lab did not load'; }
+  $('learn').disabled = $('pro').disabled = false;
+}
+$('learn').onclick = () => learn(); $('pro').onclick = () => learn(true); $('out').onclick = () => leave();
 function leave() {
   sound.click(false); sound.stop();
   fade(true);
   after(0.38, () => {
+    if (game.mode === 'lab') { lab.leave(); $('lab').hidden = true; body.classList.remove('lab'); tails.fresh = true; }
     game.mode = 'title'; game.paused = false; game.ending = 0;
     body.classList.remove('playing', 'replay', 'over');
     $('pause').hidden = true; $('result').hidden = true; $('title').classList.remove('gone');
@@ -498,7 +518,8 @@ await paint();
 frame(1 / 60);
 loading(1);
 body.classList.remove('loading');
-$('play').disabled = $('watch').disabled = false;
+$('play').disabled = $('watch').disabled = $('learn').disabled = $('pro').disabled = false;
+if (ask.has('lab')) learn(ask.get('lab') === 'pro');
 $('load').classList.add('done');
 if (manual) $('load').remove(); else setTimeout(() => $('load').remove(), 800);
 let last = performance.now();
@@ -509,6 +530,6 @@ if (!manual) requestAnimationFrame(function loop(now) {
   tune(real);
   requestAnimationFrame(loop);
 });
-Object.defineProperties(game, { match: { get: () => match }, replay: { get: () => replay } });
+Object.defineProperties(game, { lab: { get: () => lab }, match: { get: () => match }, replay: { get: () => replay } });
 Object.assign(window, { game: Object.assign(game, { world, film, frame, enter, press, input, sound, actors }), ready: true });
 

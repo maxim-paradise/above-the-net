@@ -1,10 +1,10 @@
 import { defineConfig } from 'vite';
 import { viteSingleFile } from 'vite-plugin-singlefile';
 
-/** Ask for the models together with the script, not after it. The finest one is for big screens only, see `quality` in main.js. */
+/** Ask for the models together with the script, not after it. The finest one is for big screens only, see `quality` in main.js. What the lab needs can wait. */
 const early = {
   name: 'early', enforce: 'post',
-  transformIndexHtml: (_, { bundle }) => Object.keys(bundle ?? {}).filter((f) => f.endsWith('.bin')).map((f) => ({
+  transformIndexHtml: (_, { bundle }) => Object.keys(bundle ?? {}).filter((f) => f.endsWith('.bin') && !f.includes('nets')).map((f) => ({
     tag: 'link', injectTo: 'head', attrs: { rel: 'preload', as: 'fetch', crossorigin: '', href: './' + f, ...(f.includes('near') && { media: '(pointer: fine)' }) },
   })),
 };
@@ -15,7 +15,7 @@ export default defineConfig(({ mode }) => {
   const single = mode === 'single';
   return {
     base: './',
-    assetsInclude: ['**/*.bin'],
+    assetsInclude: ['**/*.bin', '**/*.wasm'],
     publicDir: single ? false : 'public',
     plugins: [single ? viteSingleFile() : early],
     build: {

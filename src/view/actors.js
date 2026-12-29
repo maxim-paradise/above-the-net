@@ -1,4 +1,4 @@
-// Eight robots, three balls and a net, lit by the same evening as the room around them.
+// Eight robots, their balls and a net, lit by the same evening as the room around them.
 import gym from '../../gym/gym.json';
 import meta from '../../model/g1.json';
 import { LINKS, L_FOOT, R_FOOT, PELVIS, TORSO } from '../rig.js';
@@ -113,7 +113,7 @@ void main() {
 
 const BALL_V = /* glsl */ `
 layout(location = 0) in vec3 aP;
-uniform vec4 uAt[3], uTurn[3], uFlat[3];
+uniform vec4 uAt[12], uTurn[12], uFlat[12];
 uniform mat4 uCam;
 out vec3 vP, vN, vLocal;
 vec3 spin(vec4 q, vec3 v) { return v + 2. * cross(q.xyz, cross(q.xyz, v) + q.w * v); }
@@ -336,6 +336,8 @@ function rods(r = 0.006, tall = 1.12, n = 8) {
   return { index: Uint16Array.from(I), buffers: [{ data: Float32Array.from(P), at: [[0, 3, 'FLOAT']] }, { data: Float32Array.from(N), at: [[1, 3, 'FLOAT']] }] };
 }
 
+const BALLS = 12; // the match needs three, the lab more
+
 export class Actors {
   constructor(world, count = 8) {
     const { gl, shared, shadows, marks, quality } = world, box = (value) => ({ value });
@@ -344,8 +346,8 @@ export class Actors {
     this.crew = new Crew(gl, meta, count);
     this.who = new Float32Array(count * 2 * 4);
     this.whoTexture = gl.texture({ w: 2, h: count, format: 'rgba32', filter: 'near', data: this.who });
-    this.lumps = new Float32Array((count + 3) * 7 * 4);
-    this.lumpTexture = gl.texture({ w: 7, h: count + 3, format: 'rgba32', filter: 'near', data: this.lumps });
+    this.lumps = new Float32Array((count + BALLS) * 7 * 4);
+    this.lumpTexture = gl.texture({ w: 7, h: count + BALLS, format: 'rgba32', filter: 'near', data: this.lumps });
     const uniforms = (this.uniforms = { ...this.crew.uniforms, ...shared, uWho: box(this.whoTexture), uTeam: box(TEAM), uDigits: box(null) });
     const paint = gl.program(ROBOT_V, LIGHT + ENV + ROBOT_F), dark = gl.program(BONES + 'void main() { fetchBone(); gl_Position = uCam * vec4(boneR * boneP + boneT, 1.); }', 'void main() {}');
     const robots = (program, more) => ({ program, uniforms: { ...uniforms, uBots: box(Int32Array.from(this.crew.all)) }, copies: count, cull: false, ...more });
@@ -356,12 +358,12 @@ export class Actors {
 
     // Balls.
     const ball = gl.geometry(sphere());
-    this.at = [0, 1, 2].map(() => new Vec(0, 0, -5, R));
-    this.turn = [0, 1, 2].map(() => new Vec(0, 0, 0, 1));
-    this.flat = [0, 1, 2].map(() => new Vec(0, 0, 1, 0));
+    this.at = Array.from({ length: BALLS }, () => new Vec(0, 0, -5, R));
+    this.turn = Array.from({ length: BALLS }, () => new Vec(0, 0, 0, 1));
+    this.flat = Array.from({ length: BALLS }, () => new Vec(0, 0, 1, 0));
     const balls = { ...shared, uAt: box(this.at), uTurn: box(this.turn), uFlat: box(this.flat) };
-    world.add({ geometry: ball, copies: 3, program: gl.program(BALL_V, LIGHT + ENV + BALL_F), uniforms: balls, sees: SEES.camera | SEES.mirror, order: -1 });
-    shadows.push({ geometry: ball, copies: 3, program: gl.program(BALL_V, 'void main() {}'), uniforms: balls, offset: true });
+    world.add({ geometry: ball, copies: BALLS, program: gl.program(BALL_V, LIGHT + ENV + BALL_F), uniforms: balls, sees: SEES.camera | SEES.mirror, order: -1 });
+    shadows.push({ geometry: ball, copies: BALLS, program: gl.program(BALL_V, 'void main() {}'), uniforms: balls, offset: true });
 
     // Net, its cable for the shadow map, antennas.
     this.net = new Net(gl, shared);
@@ -371,7 +373,7 @@ export class Actors {
     world.add(this.net.mesh, { geometry: gl.geometry(rods()), program: gl.program('layout(location = 0) in vec3 aP; layout(location = 1) in vec3 aN; uniform mat4 uCam; out vec3 vP, vN; void main() { vP = aP; vN = aN; gl_Position = uCam * vec4(vP, 1.); }', LIGHT + ENV + ROD_F), uniforms: shared, sees: SEES.camera | SEES.mirror, order: -1 });
 
     // Shade on the floor.
-    marks.push({ geometry: gl.nothing, range: [0, 6], copies: count + 3, program: gl.program(SHADE_V, SHADE_F), uniforms: { uLumps: box(this.lumpTexture) }, blend: 'shade', test: false, write: false });
+    marks.push({ geometry: gl.nothing, range: [0, 6], copies: count + BALLS, program: gl.program(SHADE_V, SHADE_F), uniforms: { uLumps: box(this.lumpTexture) }, blend: 'shade', test: false, write: false });
 
     // Dust in the sun.
     const dust = gl.geometry({ buffers: [{ data: Float32Array.from({ length: quality.dust * 4 }, () => Math.random()), at: [[0, 4, 'FLOAT']] }] });
@@ -389,6 +391,8 @@ export class Actors {
   }
   /** Copy one robot from its pose. */
   robot(i, pose, who, face) { this.crew.write(i, pose); this.dress(i, who, face); }
+  /** Nobody there. */
+  hide(i) { const d = this.crew.data, o = i * LINKS * 12; d.fill(0, o, o + LINKS * 12); for (let l = 0; l < LINKS; l++) d[o + l * 12 + 11] = -40; this.lumps.fill(0, i * 28, i * 28 + 28); }
   /** Everything about robot i that follows from its bones. `face`: { lids, gx, gy, mood }. */
   dress(i, { team, number, glow = 0 }, face) {
     const w = this.who, o = i * 8, l = this.lumps, k = i * 28, d = this.crew.data, base = i * LINKS * 12;

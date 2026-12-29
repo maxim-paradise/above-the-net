@@ -72,10 +72,6 @@
         <div class="side away"><b class="card" id="s1">0</b><span class="name">Cobalt</span></div>
       </div>
       <div id="rally"><b></b><span>rally</span></div>
-      <nav id="tools">
-        <button id="mute" type="button" aria-label="Sound"><svg viewBox="0 0 24 24"><path d="M4 9.5v5h3.6L12 18.6V5.4L7.6 9.5z" /><path class="wave" d="M15.2 8.6a4.6 4.6 0 0 1 0 6.8M17.7 6.1a8.2 8.2 0 0 1 0 11.8" /><path class="cut" d="M15.5 9.5l5 5m0-5l-5 5" /></svg></button>
-        <button id="hold" type="button" aria-label="Pause"><svg viewBox="0 0 24 24"><path d="M8 5.5v13M16 5.5v13" /></svg></button>
-      </nav>
       <div id="say" role="status"><b></b><span></span></div>
       <div id="pops" aria-hidden="true"></div>
       <div id="hint" role="status"></div>
@@ -87,6 +83,7 @@
       <div class="row">
         <button id="play" class="main" type="button" disabled>Play</button>
         <button id="watch" class="plain" type="button" disabled>Watch a match</button>
+        <button id="learn" class="plain" type="button" disabled>See them learn</button>
       </div>
       <div class="row picks">
         <fieldset id="level"><legend>Opponent</legend><label><input type="radio" name="level" value="0" />Easy</label><label><input type="radio" name="level" value="1" checked />Normal</label><label><input type="radio" name="level" value="2" />Hard</label></fieldset>
@@ -94,6 +91,36 @@
       </div>
       <p class="how"><b>Point</b> where the ball should go. <b>Press</b> when the ring closes. Every touch lands on the beat.</p>
     </main>
+    <section id="lab" hidden aria-label="The lab">
+      <header>
+        <h2>The lab</h2>
+        <p>No animation in here: real physics, computed in your browser. A coach shows the move. A small neural network feels 29 joints, sees the ball and drives 29 motors, fifty times a second. What it can do, it learned by trying. Click a robot to push it.</p>
+      </header>
+      <aside>
+        <div id="exam"></div>
+        <p id="now"></p>
+        <div class="one"><h3>Neurons</h3><canvas id="cells" width="64" height="12"></canvas><h3>Motors</h3><div id="motors"></div></div>
+      </aside>
+      <div id="tags" aria-hidden="true"></div>
+      <div id="room" hidden aria-label="Control room"></div>
+      <footer>
+        <div class="one" id="age">
+          <p><b id="stagename"></b><span>Balls on target, by practice</span></p>
+          <div id="curve"><svg viewBox="0 0 1000 100" preserveAspectRatio="none" aria-hidden="true"><path class="under" /><path class="line" /></svg><i></i></div>
+          <input id="stage" type="range" min="0" max="5" step="1" aria-label="How long the robot has practised" />
+          <ol id="marks" aria-hidden="true"></ol>
+        </div>
+        <fieldset><legend>Skill</legend><label><input type="radio" name="skill" value="pass" checked />Receive</label><label><input type="radio" name="skill" value="set" />Set</label><label><input type="radio" name="skill" value="spike" />Spike</label><label><input type="radio" name="skill" value="serve" />Serve</label></fieldset>
+        <fieldset><legend>Show</legend><label><input type="radio" name="labview" value="row" checked />All stages</label><label><input type="radio" name="labview" value="one" />One robot</label></fieldset>
+        <button id="slow" class="plain" type="button" aria-pressed="false">Slow motion</button>
+        <button id="out" class="plain" type="button">Leave</button>
+      </footer>
+    </section>
+    <nav id="tools">
+      <button id="mute" type="button" aria-label="Sound"><svg viewBox="0 0 24 24"><path d="M4 9.5v5h3.6L12 18.6V5.4L7.6 9.5z" /><path class="wave" d="M15.2 8.6a4.6 4.6 0 0 1 0 6.8M17.7 6.1a8.2 8.2 0 0 1 0 11.8" /><path class="cut" d="M15.5 9.5l5 5m0-5l-5 5" /></svg></button>
+      <button id="pro" type="button" disabled aria-label="Control room" title="Control room"><svg viewBox="0 0 24 24"><path d="M4 7h7m5 0h4M4 12h2m5 0h9M4 17h9m5 0h2" /><circle cx="13.5" cy="7" r="2.3" /><circle cx="8.5" cy="12" r="2.3" /><circle cx="15.5" cy="17" r="2.3" /></svg><span>Control room</span></button>
+      <button id="hold" type="button" aria-label="Pause"><svg viewBox="0 0 24 24"><path d="M8 5.5v13M16 5.5v13" /></svg></button>
+    </nav>
     <section id="pause" class="screen" hidden>
       <h2>Time-out</h2>
       <dl>

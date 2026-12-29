@@ -32,6 +32,18 @@ Three ideas hold it together:
   trip over the net moves to the next chord, long rallies add instruments. When the ball drops you hear the hall and the cicadas.
 - **The view from the top.** On your spike, time slows down between take-off and contact, and you see the court over the tape.
 
+## See them learn
+
+Behind the second door of the title screen is the lab. Robots with different amounts of practice stand in a row and get
+the same balls. A network of 230 KB feels 29 joints, sees the ball and drives 29 motors, fifty times a second, in a
+physics simulation that runs in the page. Click a robot to push it.
+
+<!-- numbers -->
+
+The **control room** is for engineers: thirteen knobs from gravity to reaction delay to neurons switched off, each with
+hard stops, live measurements, and a test bench that plays a thousand new balls in a few seconds. How it is built, what
+counts as a hit and how to train it yourself: [lab/README.md](lab/README.md).
+
 ## Run it
 
 ```bash
@@ -46,8 +58,9 @@ npm run build:single  # dist-single/index.html, the whole game in one file that 
 
 - The robot is the real G1: link lengths, joint axes and joint limits come from the official model, and the forward
   kinematics are tested against MuJoCo.
-- The movements are **not** learned policies. They are procedural: key poses, stepping and jumping rules, and inverse
+- In a match the movements are **not** learned. They are procedural: key poses, stepping and jumping rules, and inverse
   kinematics that put the hands on the ball within joint limits.
+- In the lab they **are**: nothing is animated there, a network drives 29 motors in a physics simulation.
 - The ball flies with gravity, drag and spin, gives way when it is hit, pushes the arms back and bounces off bodies.
 
 ## How it is made
@@ -63,6 +76,8 @@ npm run build:single  # dist-single/index.html, the whole game in one file that 
 | `tools/pack.mjs` | packs the meshes: a walk over the triangles, good guesses and an entropy coder, four times smaller than before |
 | `src/sound/` | every sound is synthesised, there are no audio files |
 | `src/main.js` | the director: time, camera, replays, interface |
+| `lab/` | the physics simulator, the trainer and the exams, in plain C |
+| `src/lab/` | the coach, the practice hall, the control room and its test bench |
 
 The whole game is about 0.5 MB to download and has no runtime dependencies. `stage.html` is a workbench for light and
 poses, it is not part of the build.

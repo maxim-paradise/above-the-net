@@ -315,11 +315,11 @@ export class Body {
 
   // -------------------------------------------------------------- pelvis
   /** Ballistic jump: squat, push, fly, absorb. `legs`: per foot, [{ t, v: [ahead, left, up, pitch] }] or a function of the landing time. */
-  leap({ off, rise, zOff = 0.845, dip = 0.55, legs }) {
+  leap({ off, rise, zOff = 0.845, dip = 0.55, push = 0.17, load = 0.36, legs }) {
     // rise: pelvis height gained by the time of contact, measured from take-off.
     const vz = Math.sqrt(2 * G * rise + 0.09), up = (vz - 0.3) / G, zDown = 0.79;
     const land = off + (vz + Math.sqrt(vz * vz + 2 * G * (zOff - zDown))) / G;
-    this.jump = { off, vz, zOff, zDown, up, land, dip, from: [null, null], start: null, legs: typeof legs === 'function' ? legs(land) : legs };
+    this.jump = { off, vz, zOff, zDown, up, land, dip, push, load, from: [null, null], start: null, legs: typeof legs === 'function' ? legs(land) : legs };
     return this.jump;
   }
   height(dt) {
@@ -329,7 +329,7 @@ export class Body {
     const speed = Math.hypot(this.vx, this.vy);
     const calm = lerp(lerp(0.762, 0.715, clamp(speed / 2.4, 0, 1)), 0.655, this.crouch) - 0.045 * this.guard * (1 - this.crouch);
     if (j) {
-      const push = 0.17, load = 0.36;
+      const { push, load } = j;
       if (now > j.off - load && now <= j.off) {
         if (!j.start) j.start = { t: now - dt, z: this.z, v: this.vz };
         const z0 = this.z, bottom = Math.max(j.off - push, j.start.t + 0.02);

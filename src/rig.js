@@ -69,6 +69,11 @@ export class Pose {
     this.T[0] = x; this.T[1] = y; this.T[2] = z;
     eulerToMat(this.R, 0, yaw, pitch, roll);
   }
+  /** The same with the turn as a unit quaternion. */
+  turn(x, y, z, qx, qy, qz, qw) {
+    this.T[0] = x; this.T[1] = y; this.T[2] = z;
+    quatToMat(this.R, 0, qx, qy, qz, qw);
+  }
   /** Update links first..last (body indices). Parents must be current. */
   forward(first = 1, last = LINKS - 1) {
     const { rig, R, T, q } = this;

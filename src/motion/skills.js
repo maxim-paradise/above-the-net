@@ -112,14 +112,14 @@ export class Player extends Body {
     });
   }
   /** Jump serve. Returns the path of the ball in the hands, valid until t - TOSS. */
-  serve({ t, at, face, n, speed = 7, start }) {
-    const c = Math.cos(face), s = Math.sin(face), release = t - TOSS, x0 = start?.x ?? this.x, y0 = start?.y ?? this.y;
+  serve({ t, at, face, n, speed = 7, start, toss = TOSS, glide = 1.35 }) {
+    const c = Math.cos(face), s = Math.sin(face), release = t - toss, x0 = start?.x ?? this.x, y0 = start?.y ?? this.y;
     const a = [x0 + c * 0.27, y0 + s * 0.27, STANDING + 0.27], low = [x0 + c * 0.25, y0 + s * 0.25, 0.82], top = [x0 + c * 0.33, y0 + s * 0.33, 1.36];
-    const v = [(at[0] - top[0]) / TOSS, (at[1] - top[1]) / TOSS, (at[2] - top[2]) / TOSS + 0.5 * G * TOSS];
+    const v = [(at[0] - top[0]) / toss, (at[1] - top[1]) / toss, (at[2] - top[2]) / toss + 0.5 * G * toss];
     const dip = 0.34, throwing = 0.2, bottom = release - throwing;
     const ball = (now) => a.map((_, i) => now < bottom ? herm(now - bottom + dip, dip, a[i], 0, low[i], 0) : now <= release
       ? herm(now - bottom, throwing, low[i], 0, top[i], v[i]) : top[i] + v[i] * (now - release) - (i === 2 ? 0.5 * G * (now - release) ** 2 : 0));
-    const out = this.spike({ t, at, face, n, speed, glide: 1.35, track: SERVE, name: 'serve', wait: true });
+    const out = this.spike({ t, at, face, n, speed, glide, track: SERVE, name: 'serve', wait: true });
     const run = { ...this.goal }, m = this.left ? -1 : 1;
     this.move(x0, y0, { face });
     this.steps = [];
