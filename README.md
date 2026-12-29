@@ -1,0 +1,86 @@
+# Above the net
+
+A 4 v 4 volleyball game with Unitree G1 humanoid robots that runs in any browser.
+**[Play it at volley.raksky.com](https://volley.raksky.com)**
+
+![The view from the top of a spike: the ring closes on the ball, the dashed line shows where it will go](media/spike.jpg)
+
+| ![Title screen in the golden hour](media/title.jpg) | ![Replay of a block at the net, from the floor](media/replay.jpg) | ![The winners jump under the windows at dusk](media/end.jpg) |
+|---|---|---|
+
+## How it plays
+
+You point where the ball should go and press when the ring closes. That is the whole control scheme, for
+mouse, touch, keyboard and gamepad.
+
+| Touch | Where | When |
+|---|---|---|
+| Serve | a spot on the far court | first press tosses, second hits |
+| Pass | goes to the setter | press on the ring |
+| Set | left, middle or right hitter | press on the ring |
+| Spike | a spot on the far court, close to the net is a tip | press on the ring, in slow motion |
+| Block | along the net | press as they hit |
+
+Without a press the team still plays, only less precisely. Keys: WASD or arrows aim, Space presses, P pauses,
+M mutes, F goes full screen, H hides the interface.
+
+Three ideas hold it together:
+
+- **A match lasts as long as a sunset.** The score moves the sun. By the last point the light has climbed above
+  the net, then the lamps come on.
+- **The music lives while the ball is in the air.** Every touch lands on a 128 BPM grid and plays the next note, every
+  trip over the net moves to the next chord, long rallies add instruments. When the ball drops you hear the hall and the cicadas.
+- **The view from the top.** On your spike, time slows down between take-off and contact, and you see the court over the tape.
+
+## Run it
+
+```bash
+npm ci
+npm run dev           # http://localhost:5173
+npm test
+npm run build         # dist/, the web site
+npm run build:single  # dist-single/index.html, the whole game in one file that opens from disk
+```
+
+## What is real and what is not
+
+- The robot is the real G1: link lengths, joint axes and joint limits come from the official model, and the forward
+  kinematics are tested against MuJoCo.
+- The movements are **not** learned policies. They are procedural: key poses, stepping and jumping rules, and inverse
+  kinematics that put the hands on the ball within joint limits.
+- The ball flies with gravity, drag and spin. Robots do not collide with each other.
+
+## How it is made
+
+| Folder | What is in it |
+|---|---|
+| `model/` | `build_g1.py` turns the BSD-licensed G1 description into `g1.bin` (three levels of detail, ambient occlusion) and `g1.json` |
+| `gym/` | `build_gym.py` models the school gym in Blender and bakes four lights per vertex, which the game mixes as the evening goes on |
+| `src/rig.js` | forward kinematics and a Levenberg-Marquardt arm and leg solver |
+| `src/motion/` | poses, balance, steps, jumps, and the skills built from them |
+| `src/match/` | court, ball flight, tactics, rules and timing; no graphics, runs in Node |
+| `src/view/` | renderer on top of three.js: sun shafts, planar floor reflections, soft shadows, film response, cameras |
+| `src/sound/` | every sound is synthesised, there are no audio files |
+| `src/main.js` | the director: time, camera, replays, interface |
+
+`lab.html` and `stage.html` are workbenches for poses and light. They are not part of the build.
+
+Rebuilding the assets is optional:
+
+```bash
+git clone https://github.com/mujocolab/mjlab third_party/mjlab
+uv run --no-project model/build_g1.py       # robot
+blender -b -P gym/build_gym.py -- 512       # hall, 512 light samples per vertex
+```
+
+## Credits and licences
+
+- The idea comes from [humanoid-volleyball](https://github.com/matthewhamilton3141/humanoid-volleyball) by Matthew
+  Hamilton, Alexander Nguyen and Elaine Chen, where one G1 learns to spike with reinforcement learning. This game is
+  written from scratch and uses none of its motion data or trained policies.
+- Code, gym and sound: [MIT](LICENSE).
+- G1 geometry and kinematics: BSD 3-Clause, Unitree Robotics, see [model/LICENSE](model/LICENSE).
+- Fonts: Dela Gothic One and Sofia Sans Extra Condensed, SIL Open Font License, see [src/ui/fonts](src/ui/fonts).
+- [three.js](https://threejs.org): MIT.
+
+This is a fan project. It is not affiliated with Unitree Robotics.

@@ -1,0 +1,69 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Above the net</title>
+    <meta name="claude:search" content="A 4 v 4 volleyball game with Unitree G1 humanoid robots, played in the browser. Point where the ball should go and press on the beat. A match lasts as long as a sunset in an old school gym. Works with mouse, touch, keyboard and gamepad." />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#1c110b" />
+    <meta name="description" content="A 4 v 4 volleyball game with humanoid robots. Point where the ball should go, press on the beat. A match lasts as long as a sunset." />
+    <meta property="og:type" content="website" />
+    <meta property="og:title" content="Above the net" />
+    <meta property="og:description" content="Eight humanoid robots, one ball, and a match that lasts as long as the sunset." />
+    <meta property="og:url" content="https://volley.raksky.com/" />
+    <meta property="og:image" content="https://volley.raksky.com/og.jpg" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%23e8481c'/%3E%3Ccircle cx='16' cy='11.5' r='6.5' fill='%23f6ead0'/%3E%3Cpath d='M4 22h24M4 26.5h24M9.5 22v4.5M16 22v4.5M22.500 22v4.5' stroke='%23f6ead0' stroke-width='1.8'/%3E%3C/svg%3E" />
+    <link rel="stylesheet" href="/src/ui/style.css" />
+  </head>
+  <body class="loading">
+    <canvas id="view" aria-label="Volleyball match between robots in a school gym"></canvas>
+    <div id="fade"></div>
+    <div id="ui">
+      <div id="board" aria-live="polite">
+        <div class="side home"><span class="name">Vermilion</span><b class="card" id="s0">0</b></div>
+        <div class="side away"><b class="card" id="s1">0</b><span class="name">Cobalt</span></div>
+      </div>
+      <div id="rally"><b></b><span>rally</span></div>
+      <nav id="tools">
+        <button id="mute" type="button" aria-label="Sound"><svg viewBox="0 0 24 24"><path d="M4 9.5v5h3.6L12 18.6V5.4L7.6 9.5z" /><path class="wave" d="M15.2 8.6a4.6 4.6 0 0 1 0 6.8M17.7 6.1a8.2 8.2 0 0 1 0 11.8" /><path class="cut" d="M15.5 9.5l5 5m0-5l-5 5" /></svg></button>
+        <button id="hold" type="button" aria-label="Pause"><svg viewBox="0 0 24 24"><path d="M8 5.5v13M16 5.5v13" /></svg></button>
+      </nav>
+      <div id="say" role="status"><b></b><span></span></div>
+      <div id="pops" aria-hidden="true"></div>
+      <div id="hint" role="status"></div>
+      <div id="tape" aria-hidden="true">Replay<span>press to skip</span></div>
+    </div>
+    <main id="title" class="screen">
+      <h1>Above<br />the net</h1>
+      <p class="lead">Eight humanoid robots, one ball, and a match that lasts as long as the sunset.</p>
+      <div class="row">
+        <button id="play" class="main" type="button" disabled>Play</button>
+        <button id="watch" class="plain" type="button" disabled>Watch a match</button>
+      </div>
+      <div class="row picks">
+        <fieldset id="level"><legend>Opponent</legend><label><input type="radio" name="level" value="0" />Easy</label><label><input type="radio" name="level" value="1" checked />Normal</label><label><input type="radio" name="level" value="2" />Hard</label></fieldset>
+        <fieldset id="target"><legend>Points</legend><label><input type="radio" name="target" value="5" />5</label><label><input type="radio" name="target" value="7" checked />7</label><label><input type="radio" name="target" value="11" />11</label></fieldset>
+      </div>
+      <p class="how"><b>Point</b> where the ball should go. <b>Press</b> when the ring closes. Every touch lands on the beat.</p>
+    </main>
+    <section id="pause" class="screen" hidden>
+      <h2>Time-out</h2>
+      <dl>
+        <div><dt>Serve and hit</dt><dd>Point at the far court, press when the ring closes. Close to the net becomes a tip.</dd></div>
+        <div><dt>Pass and set</dt><dd>Press on the ring. Before a set, point left, middle or right to choose the hitter.</dd></div>
+        <div><dt>Block</dt><dd>Slide along the net with the pointer, press as they hit.</dd></div>
+        <div class="keys"><dt>Keys</dt><dd>WASD or arrows to aim, Space to press, P pause, M sound, H hide everything.</dd></div>
+      </dl>
+      <div class="row"><button id="resume" class="main" type="button">Resume</button><button id="quit" class="plain" type="button">Leave the match</button></div>
+    </section>
+    <section id="result" class="screen" hidden>
+      <h2></h2>
+      <p class="final"></p>
+      <table><thead><tr><th scope="col">Vermilion</th><th></th><th scope="col">Cobalt</th></tr></thead><tbody></tbody></table>
+      <p class="hero"></p>
+      <div class="row"><button id="again" class="main" type="button">Play again</button><button id="home" class="plain" type="button">Back to the gym</button></div>
+    </section>
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>
