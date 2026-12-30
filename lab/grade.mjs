@@ -15,6 +15,8 @@ import { engine, NET_BYTES, Practice } from '../src/lab/practice.js';
 import { Rally } from '../src/lab/rally.js';
 
 export const FIRST = 200000, SKILLS = ['pass', 'set', 'spike', 'serve'], POINTS = 7, PART = 256;
+/** Seven settings from stop to stop, the one of the training, and two next to it: some hills are steep. */
+const grid = ({ id, lo, hi, as }) => new Set([...Array.from({ length: POINTS }, (_, i) => lo + ((hi - lo) * i) / (POINTS - 1)), as, as - 0.04 * (hi - lo), as + 0.04 * (hi - lo)].map((v) => fit(id, v)));
 const read = (name) => readFileSync(new URL(name, import.meta.url));
 
 if (!isMainThread && workerData?.nets) {
@@ -35,7 +37,7 @@ if (!isMainThread && workerData?.nets) {
   const stages = readFileSync(nets).length / NET_BYTES, jobs = [], add = (key, kind, net, set) => { for (let from = 0; from < +balls; from += PART) jobs.push({ key, job: { kind, net, set, from: FIRST + from, balls: Math.min(PART, balls - from) } }); };
   if (what === 'rally') for (let net = 0; net < stages; net++) for (let part = 0; part < 8; part++) jobs.push({ key: `${net}`, job: { net, minutes: balls / 8, from: FIRST + part * 1000, set: trained() } });
   else if (what === 'exam') for (let net = 0; net < stages; net++) for (const kind of SKILLS) add(`${net} ${kind}`, kind, net, trained());
-  else for (const k of KNOBS) for (const v of new Set(Array.from({ length: POINTS }, (_, i) => fit(k.id, k.lo + ((k.hi - k.lo) * i) / (POINTS - 1))))) for (const kind of SKILLS) add(`${kind} ${k.id} ${v}`, kind, stages - 1, { ...trained(), [k.id]: v });
+  else for (const k of KNOBS) for (const v of grid(k)) for (const kind of SKILLS) add(`${kind} ${k.id} ${v}`, kind, stages - 1, { ...trained(), [k.id]: v });
   const sums = {}, begun = performance.now(); let next = 0, done = 0;
   await Promise.all(Array.from({ length: Math.min(+threads, jobs.length) }, () => new Promise((ok, no) => {
     const w = new Worker(new URL(import.meta.url), { workerData: { nets } }), more = () => (next < jobs.length ? w.postMessage({ id: next, job: jobs[next++].job }) : (w.terminate(), ok()));

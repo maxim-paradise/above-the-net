@@ -111,6 +111,23 @@ share on target with Wilson's 95 % interval. The hills behind the sliders are th
 Every knob has hard stops in two places, in `knobs.js` for the page and in `live.c` for the simulator, and a test that
 compares them. Links carry settings as text and go through the same filter.
 
+## Where it breaks
+
+One knob at a time, everything else as in training: how far until fewer than 80 % of the balls are on target, averaged
+over the four skills.
+
+<!-- limits -->
+<!-- /limits -->
+
+What else to know before you believe it:
+
+- The network never practised with changed physics. It has no idea that gravity can be different, and neither has the
+  coach, who plans with 9.81.
+- It knows the ball's place and speed exactly. A camera would not.
+- Robots do not feel each other, each one is alone in its simulator. In a rally only the ball connects them.
+- The toss of a serve is a given path, the network takes over when the hand meets the ball.
+- Nobody has tried any of this on a real robot.
+
 ## Do it again
 
 ```bash

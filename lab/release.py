@@ -46,9 +46,36 @@ def tables(out, second):
   return "\n".join(short) + "\n\n" + note, "\n".join(long)
 
 
-def write(path, text):
+# The knobs of src/lab/knobs.js as a table shows them: name, unit, decimals, factor.
+KNOBS = {"gravity": ("Gravity", " m/s²", 2, 1), "air": ("Air on the ball", " ×", 2, 1), "grip": ("Floor grip", "", 2, 1), "ball": ("Ball weight", " g", 0, 1000), "load": ("Backpack", " kg", 1, 1),
+         "strength": ("Motor strength", " %", 0, 100), "delay": ("Reaction delay", " ms", 0, 20), "noise": ("Sensor noise", " ×", 1, 1), "share": ("Say of the network", " %", 0, 100),
+         "support": ("Coach's torques", " %", 0, 100), "lesion": ("Neurons switched off", " %", 0, 100), "bits": ("Bits per weight", "", 0, 1)}
+
+
+def limits(out, least=0.8):
+  """How far every knob can be turned until fewer than `least` of all balls are on target."""
+  rows = ["| Knob | Works from | to |", "|---|--:|--:|"]
+  for knob, (name, unit, digits, factor) in KNOBS.items():
+    lists = [out["sweep"][skill][knob] for skill in GATE]
+    curve = [(p[0][0], sum(q[2] for q in p) / sum(q[1] for q in p)) for p in zip(*lists)]
+    top = max(range(len(curve)), key=lambda i: curve[i][1])
+    if curve[top][1] < least: continue
+    ends = []
+    for way in (-1, 1):
+      i = top
+      while 0 <= i + way < len(curve) and curve[i + way][1] >= least: i += way
+      if 0 <= i + way < len(curve):
+        (a, p), (b, q) = curve[i], curve[i + way]
+        ends.append(f"{factor * (a + (b - a) * (p - least) / (p - q)):.{digits}f}{unit}")
+      else: ends.append(f"{factor * curve[i][0]:.{digits}f}{unit} (stop)")
+    rows.append(f"| {name} | {ends[0]} | {ends[1]} |")
+  blind = " ".join(f"{NAME[k].lower()} {100 * out['sweep'][k]['eyes'][0][2] / out['sweep'][k]['eyes'][0][1]:.0f} %," for k in GATE).rstrip(",")
+  return "\n".join(rows) + f"\n\nWithout seeing the ball at all: {blind}. The coach's plan already says where the ball should be."
+
+
+def write(path, text, mark="numbers"):
   s = path.read_text()
-  path.write_text(re.sub(r"(<!-- numbers -->\n).*?(<!-- /numbers -->)", lambda m: m[1] + text + "\n" + m[2], s, flags=re.S))
+  path.write_text(re.sub(rf"(<!-- {mark} -->\n).*?(<!-- /{mark} -->)", lambda m: m[1] + text + "\n" + m[2], s, flags=re.S))
 
 
 def main():
@@ -78,6 +105,7 @@ def main():
   (HERE / "nets.bin").write_bytes(blob)
   (HERE / "results.json").write_text(json.dumps(out, separators=(",", ":")) + "\n")
   short, long = tables(out, second)
+  if a.sweep: write(HERE / "README.md", limits(out), "limits")
   write(HERE.parent / "README.md", short); write(HERE / "README.md", long + "\n\nAll stages:\n\n" + short)
 
 

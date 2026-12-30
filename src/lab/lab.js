@@ -68,7 +68,7 @@ export class Lab {
     this.rally = null; this.hall.beat = null; this.tails.fresh = true;
     if (this.view === 'rally') { // six of the best, one ball
       this.shown = [];
-      this.rally = new Rally(this.hall, this.stage);
+      this.rally = new Rally(this.hall, this.stage, Math.floor(Math.random() * 1e6));
       this.rally.tell = (type) => { if (type === 'over') this.hall.pupils.forEach((p) => (this.faces[p.i].goal = (p.i < 3 ? 0 : 1) === this.rally.won ? 1 : -0.6)); this.tally(); };
       this.hall.beat = () => this.rally.tick();
       this.words(); this.tally(); this.film.aim(this.shot(), 0, Infinity);
