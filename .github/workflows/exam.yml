@@ -1,0 +1,34 @@
+# The exam of the learned robots, for everybody to repeat: Actions, exam, Run workflow. The JSON is in the log and in the artifact.
+name: exam
+on:
+  workflow_dispatch:
+    inputs:
+      what:
+        description: exam = every stage and skill, rally = three against three, sweep = every knob
+        type: choice
+        options: [exam, rally, sweep]
+        default: exam
+      amount:
+        description: Balls per skill, or minutes of rallies per stage
+        type: number
+        default: 3072
+permissions:
+  contents: read
+jobs:
+  exam:
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    env:
+      WHAT: ${{ inputs.what }}
+      AMOUNT: ${{ inputs.amount }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+      - run: node lab/grade.mjs "$WHAT" lab/nets.bin "$AMOUNT" > result.json
+      - run: cat result.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ inputs.what }}
+          path: result.json

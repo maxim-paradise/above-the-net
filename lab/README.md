@@ -137,3 +137,5 @@ make -C lab exam second    # new balls, in this simulator and in MuJoCo
 make -C lab release NETS="run/000250.bin run/last.bin"   # the exam decides whether they get onto the page
 node lab/grade.mjs exam lab/nets.bin 3072                 # or examine what is there
 ```
+
+Without a computer of your own: the workflow *exam* under Actions runs the same three measurements on GitHub's machines.
