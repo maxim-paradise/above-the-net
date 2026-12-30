@@ -17,7 +17,7 @@ NJ, DRAG, LIFT = 29, 0.032, 0.004
 
 def library(*flags):
   out = Path(tempfile.mkdtemp()) / "check.so"
-  subprocess.run(["cc", "-O2", "-shared", "-fPIC", "-Wall", "-Wno-unused-function", *flags, "-o", out, HERE / "check.c", "-lm"], check=True)
+  subprocess.run(["clang", "-O2", "-shared", "-fPIC", "-Wall", "-Wno-unused-function", *flags, "-o", out, HERE / "check.c", "-lm"], check=True)
   return ctypes.CDLL(str(out))
 
 

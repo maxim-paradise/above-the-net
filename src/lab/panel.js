@@ -10,15 +10,17 @@ const percent = (x) => `${(100 * x).toFixed(x > 0.0995 && x < 0.9995 ? 0 : 1)}%`
 
 export class Panel {
   /** `lab`: the lab itself. `files`: { model, fast, plain, nets }, for benches in other threads. */
-  constructor(root, lab, files, sweep = {}) {
+  constructor(root, lab, files, { sweep = {}, stages }) {
+    // The exam knows one more point of every hill: the setting of the training.
+    for (const [skill, knobs] of Object.entries(sweep)) for (const k of KNOBS) { const list = knobs[k.id]; if (list && !list.some(([v]) => Math.abs(v - k.as) < 1e-6)) knobs[k.id] = [...list, [k.as, ...stages.at(-1).exam[skill].slice(0, 2)]].sort((a, b) => a[0] - b[0]); }
     Object.assign(this, { root, lab, files, sweep, set: lab.set, rows: {}, open: false, job: null, traces: { load: new Float32Array(SECONDS * HZ), hit: new Float32Array(SECONDS * HZ) }, seen: 0, was: { think: 0, move: 0, ticks: 0, t: 0 } });
     const groups = {};
     for (const k of KNOBS) {
       const value = el('output'), input = el('input', k.hi - k.lo === k.step ? { type: 'checkbox' } : { type: 'range', min: k.lo, max: k.hi, step: k.step });
-      input.setAttribute('aria-label', k.name);
+      input.id = `knob-${k.id}`; input.setAttribute('aria-label', k.name);
       input.addEventListener('input', () => this.turn(k.id, input.type === 'checkbox' ? +input.checked : input.valueAsNumber));
-      value.title = 'Back to how it was trained'; value.onclick = () => this.turn(k.id, k.as);
-      const row = el('label', { className: 'knob' }, el('span', { textContent: k.name }), value, input);
+      value.title = 'Back to how it was trained'; value.onclick = (e) => { e.preventDefault(); this.turn(k.id, k.as); };
+      const row = el('label', { className: 'knob', htmlFor: input.id }, el('span', { textContent: k.name }), value, input);
       if (input.type === 'range' && Object.values(sweep).some((s) => s[k.id])) row.insertAdjacentHTML('beforeend', '<svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"><path /></svg>');
       if (input.type === 'range') row.style.setProperty('--as', `${((k.as - k.lo) / (k.hi - k.lo)) * 100}%`);
       this.rows[k.id] = { row, value, input };

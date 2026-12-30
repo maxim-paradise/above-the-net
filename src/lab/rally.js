@@ -87,10 +87,12 @@ export class Rally {
   }
   serve() {
     this.shake();
+    for (const q of this.hall.pupils) q.spot = this.spot(q.i < 3 ? 0 : 1, q.i % 3); // where they get up again after a fall
     const { hall } = this, side = this.serving, p = hall.pupils[side * 3], shift = p.age / RATE - this.now;
     p.coach.spot = this.spot(side, 0); // after the serve it takes its place in the field
-    this.next = this.told = this.by = null; this.run = 0; this.state = 'serve'; this.rallies++;
+    this.next = this.told = this.by = this.last = null; this.run = 0; this.state = 'serve'; this.rallies++;
     const to = this.spot(1 - side, 0), m = side ? -1 : 1;
+    this.server = p.coach;
     p.coach.strict = true; p.coach.mark = [to.x + this.deep * m, to.y]; // a ball that comes down behind the receiver
     p.coach.drill('serve', hall.ahead(p), random(++this.number * 7919 + 5), (b) => {
       hall.send(p, b);
@@ -105,11 +107,12 @@ export class Rally {
     const { out, kind } = this.by, h = this.habit[kind], l = Math.hypot(out[0], out[1]) || 1, asked = new Flight(this.by.t, this.by.at, out).velocity(this.now), d = v.map((k, i) => k - asked[i]), miss = [(d[0] * out[0] + d[1] * out[1]) / l, (d[1] * out[0] - d[0] * out[1]) / l, d[2]];
     if (Math.hypot(...miss) < 3) for (let i = 0; i < 3; i++) h[i] = clip(h[i] + 0.1 * (miss[i] - h[i]), 0.6);
     this.run++; this.touches++; this.best = Math.max(this.best, this.run); this.tell('touch', this.by);
-    const way = new Flight(this.now, ball, v, w), o = this.plan(step, side, way, this.now + 0.2) ?? this.plan('pass', 1 - this.by.side, way, this.now + 0.2); // a ball that went over by mistake is the others' ball
+    const way = new Flight(this.now, ball, v, w), c = way.crosses(0, this.now), q = c && way.at(c), fair = !q || (q[2] > NET + R * 0.6 && Math.abs(q[1]) < 3.05); // over the net, not under it or past it
+    const o = side !== this.by.side && !fair ? null : this.plan(step, side, way, this.now + 0.2) ?? (fair ? this.plan('pass', 1 - this.by.side, way, this.now + 0.2) : null); // a ball that went over by mistake is the others' ball
     if (this.told && this.told.p !== o?.p) this.drop(this.told);
-    if (!o) { // nobody can get it: over the net, and in or out?
-      const t = way.falls(R), [x, y] = t ? way.at(t) : [0, 9], c = way.crosses(0, this.now), high = c === null || way.at(c)[2] > NET + R * 0.6;
-      return this.over(high && inside(x, y) && sideOf(x) !== this.by.side ? this.by.side : 1 - this.by.side);
+    if (!o) { // nobody can get it: in or out?
+      const t = way.falls(R), [x, y] = t ? way.at(t) : [0, 9];
+      return this.over(fair && inside(x, y) && sideOf(x) !== this.by.side ? this.by.side : 1 - this.by.side);
     }
     if (this.by.step === 'serve') this.deep = Math.min(1.1, Math.max(0.4, this.deep + 0.2 * (Math.abs(this.spot(side, 0).x) - 0.4 - Math.abs(o.at[0]))));
     const shift = this.order(o, this.now, true);
@@ -124,11 +127,16 @@ export class Rally {
     this.now += 1 / RATE;
     if (this.state === 'play') {
       const s = by.p.now, gone = this.now - by.t;
+      if (this.last?.balls[0].off) { this.last = null; return this.over(1 - by.from); } // into the net before the next simulator had the ball
       if (this.last && by.p.now[77] < 0.5) { this.last.balls[0].live = false; this.last = null; } // one ball, not two
-      if (by.p.balls[0].off) this.over(1 - (by.from ?? by.side)); // into the net: the mistake of whoever sent it there
+      const flies = s[77] < 0.5; // or else its simulator still has an earlier ball
+      if (flies && by.p.balls[0].off) this.over(1 - (s[78] ? by.side : by.from ?? by.side)); // into the net: the mistake of whoever played it last
+      else if (flies && by.p.balls[0].down) this.over(!s[78] && by.from === 1 - by.side && !inside(...by.p.balls[0].down) ? by.side : 1 - by.side); // on the floor: only a ball that others sent out is good for them
       else if (by.p.mode !== 'live') this.over();
       else if (s[78] && s[76] === 0 && gone > -0.1) this.pass();
       else if (gone > 0.25) this.over();
+    } else if (this.state === 'serve') { // a server who had to start anew has forgotten the order
+      if (hall.pupils[this.serving * 3].coach !== this.server) { this.state = 'pause'; this.wait = 0.8; }
     } else if (this.state === 'pause' && (this.wait -= 1 / RATE) <= 0) {
       if (hall.pupils.some((p) => p.mode !== 'live' || p.age < 40 || this.now < (p.busy ?? 0))) return;
       this.serving = this.won ?? this.serving;

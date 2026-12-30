@@ -34,10 +34,11 @@ Three ideas hold it together:
 
 ## See them learn
 
-Behind the third door of the title screen is the lab, and in there nothing is animated. Six robots play three against
+Behind the third door of the title screen is the lab. No movement in there is played back: six robots play three against
 three in a physics simulation that runs in the page. Each of them is driven by the same small network: it feels 29
 joints, sees the ball and commands 29 motors, fifty times a second. A slider goes back in time, to the robots that had
-hardly practised, and to those that fall over before the first serve. Click a robot to push it.
+hardly practised, and to those that fall over before the first serve; whoever has fallen is put back on its feet.
+Click a robot to push it. Slow motion brings a camera next to whoever plays the ball.
 
 ![Six learned robots in a rally](media/lab.jpg)
 
@@ -92,6 +93,7 @@ npm run build:single  # dist-single/index.html, the whole game in one file that 
 | `src/match/` | court, ball flight, tactics, rules and timing; no graphics, runs in Node |
 | `src/view/` | a renderer on plain WebGL 2: sun shafts, planar floor reflections, soft shadows, film response, cameras |
 | `tools/pack.mjs` | packs the meshes: a walk over the triangles, good guesses and an entropy coder, four times smaller than before |
+| `tools/levels.mjs` | plays hundreds of matches to see how hard Easy, Normal and Hard are |
 | `src/sound/` | every sound is synthesised, there are no audio files |
 | `src/main.js` | the director: time, camera, replays, interface |
 | `lab/` | the physics simulator, the trainer and the exams, in plain C |

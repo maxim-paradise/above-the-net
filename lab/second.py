@@ -19,7 +19,7 @@ def main():
   include = Path(mujoco.HEADERS_DIR).parent if Path(mujoco.HEADERS_DIR).name == "mujoco" else Path(mujoco.HEADERS_DIR)
   out = Path(tempfile.mkdtemp()) / "second"
   blas = ["-DACCELERATE_NEW_LAPACK", "-framework", "Accelerate", "-Wl,-headerpad_max_install_names"] if sys.platform == "darwin" else []
-  subprocess.run(["cc", "-O2", "-w", f"-I{include}", f"-I{HERE}", "-o", out, HERE / "second.c", lib, f"-Wl,-rpath,{LIBS}", "-lm", "-lpthread", *blas], check=True)
+  subprocess.run(["clang", "-O2", "-w", f"-I{include}", f"-I{HERE}", "-o", out, HERE / "second.c", lib, f"-Wl,-rpath,{LIBS}", "-lm", "-lpthread", *blas], check=True)
   if sys.platform == "darwin":  # the library thinks it lives in a framework
     name = subprocess.run(["otool", "-D", lib], capture_output=True, text=True, check=True).stdout.split()[-1]
     subprocess.run(["install_name_tool", "-change", name, lib, out], check=True, stderr=subprocess.DEVNULL)

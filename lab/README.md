@@ -51,7 +51,9 @@ Three decisions carry it:
 
 1. **One simulator, written once.** `sim.h` and `task.h` are plain C. The trainer compiles them for eight robots per
    instruction, the page gets the same files as WebAssembly for four, and a browser without SIMD gets them for one.
-   There is no export step in which physics, senses or rules could drift apart.
+   There is no export step in which physics or senses could drift apart. Two differences are on purpose: the trainer
+   takes steps of 5 ms while no ball is near, the page and every published number always 2.5 ms; and the trainer gives
+   up on a robot that has strayed from its plan, the page only on one that has really fallen.
 2. **The network corrects, it does not invent.** A coach plans each ball with the game's own movement code. Inverse
    dynamics turn the plan into torques, and the network adds what the plan does not know: balance, contact, and where
    this ball really is. That is why a laptop is enough.
@@ -72,7 +74,7 @@ Three decisions carry it:
 
 ## The task
 
-29 joints, 50 decisions a second, 400 steps of physics a second. The network (384, 256, 128 neurons, one for all four
+29 joints, 50 decisions a second, 400 steps of physics a second (200 in training while no ball is near). The network (384, 256, 128 neurons, one for all four
 skills) gets 232 numbers: posture and speeds of the robot, the coach's pose now and a third of a second ahead, and
 place and speed of the ball. It returns 29 corrections to the motors' targets. It does not get camera pictures.
 
@@ -97,8 +99,7 @@ decides who plays and where the ball should go, like a coach who shouts from the
 2. **After the touch.** The real ball is always a little different. The coach goes back to 0.08 s after the touch, plans
    again from there, and overwrites what the network had seen of the future.
 
-The second step made the difference. When the coach could only correct itself 0.36 s after the touch, a rally had 3
-touches on average; with the same network and the correction after 0.1 s it had 12. Every other training session now has such
+Every other training session now has such
 sudden news in it, and the last third of the practice book was recorded in real rallies (`rallies.mjs`), because
 they lead to balls that no coach would think of. The coach also learns during play how balls really leave the hands, and aims accordingly.
 
@@ -117,6 +118,7 @@ One knob at a time, everything else as in training: how far until fewer than 80 
 over the four skills.
 
 <!-- limits -->
+Being measured again, the table follows.
 <!-- /limits -->
 
 What else to know before you believe it:
@@ -130,12 +132,15 @@ What else to know before you believe it:
 
 ## Do it again
 
+Needs clang, Node and Python with numpy; for the second opinion also `pip install mujoco`, on Linux also OpenBLAS.
+
 ```bash
-make -C lab book train     # sessions, then training; stop whenever you like
+make -C lab book train     # sessions, then training; saves every 400 rounds, about 20 M steps
 make -C lab rallies train  # once rallies work a little: sessions from them, and on
 make -C lab exam second    # new balls, in this simulator and in MuJoCo
-make -C lab release NETS="run/000250.bin run/last.bin"   # the exam decides whether they get onto the page
+make -C lab release NETS="run/000400.bin run/last.bin"   # the exam decides whether they get onto the page
 node lab/grade.mjs exam lab/nets.bin 3072                 # or examine what is there
 ```
 
-Without a computer of your own: the workflow *exam* under Actions runs the same three measurements on GitHub's machines.
+Without a computer of your own: fork the repository, then Actions, *exam*, Run workflow. It runs the page's exam, the
+rallies or the sweep over all knobs on GitHub's machines. The numbers on this page were measured there.

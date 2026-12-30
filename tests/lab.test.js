@@ -71,16 +71,26 @@ test('three against three: the ball changes hands, and there is only one of it',
   assert.ok(['serve', 'pass', 'set', 'spike'].every((k) => a.kinds.includes(k)), a.kinds.join(' '));
   assert.deepEqual(a, b, 'the same number gives the same rallies');
 });
-test('a rally does not depend on how many pictures a second the screen shows', async () => {
+test('a rally does not depend on how many pictures a second the screen shows, not even after a fall', async () => {
   const { Rally } = await import('../src/lab/rally.js');
   const play = async (rate) => {
     const hall = new Practice(rig, await engine(file('live.wasm'), file('plain.wasm'), nets)), rally = new Rally(hall, last, 222222), seen = [];
-    hall.beat = () => rally.tick(); rally.tell = (type, e) => rally.rallies === 1 && seen.push(type === 'touch' ? `${e.kind} ${e.side} ${rally.now.toFixed(2)}` : `over after ${e}`);
-    for (let i = 0; i < rate * 20; i++) hall.advance(1 / rate);
+    let ticks = 0;
+    hall.beat = () => { rally.tick(); if (++ticks === 260) Object.assign(hall.pupils[4], { mode: 'down', wait: 0.4 }); }; // somebody falls and is put back on its feet
+    rally.tell = (type, e) => seen.push([ticks, type === 'touch' ? `${e.kind} ${e.side}` : `over ${rally.score}`, ...hall.pupils.map((p) => p.now[0].toFixed(4))].join(' '));
+    while (ticks < 700) hall.advance(1 / rate);
     return seen;
   };
-  const [slow, fast] = await Promise.all([play(50), play(240)]);
-  const n = Math.min(slow.length, fast.length) - 1; // the last touch may fall just outside the twenty seconds
-  assert.ok(n >= 4, slow.join(', '));
-  assert.deepEqual(fast.slice(0, n), slow.slice(0, n));
+  const [a, ...others] = await Promise.all([play(50), play(60), play(144), play(400)]);
+  assert.ok(a.length >= 5 && a.some((l) => +l.split(' ')[0] > 330), a.join('\n'));
+  for (const b of others) assert.deepEqual(b.slice(0, a.length), a);
+});
+test('what is left of an old ball does not decide the next rally', async () => {
+  const { Rally } = await import('../src/lab/rally.js');
+  const hall = new Practice(rig, await engine(file('live.wasm'), file('plain.wasm'), nets)), rally = new Rally(hall, last, 1), runs = [];
+  Object.assign(hall.pupils[0].balls[0], { off: true, down: [0, 0] });
+  hall.beat = () => rally.tick(); rally.tell = (type, e) => runs.push(type === 'over' ? e : -1);
+  for (let i = 0; i < 50 * 5; i++) hall.advance(1 / 50);
+  assert.ok(runs.length && runs[0] === -1, `the first thing that happened: ${runs[0]}`);
+  assert.equal(hall.pupils[0].spot.x, -2.65); // whoever serves gets up in the field after a fall
 });

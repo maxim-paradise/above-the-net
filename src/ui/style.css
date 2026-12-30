@@ -16,7 +16,7 @@ html, body { height: 100%; overflow: hidden; background: var(--ink); color: var(
 #fade.on { opacity: 1; }
 #ui { position: fixed; inset: 0; pointer-events: none; opacity: 0; transition: opacity 0.4s; }
 .playing #ui { opacity: 1; }
-.photo #ui, .over #ui { opacity: 0; }
+.photo #ui, .over #ui { opacity: 0; } .photo #lab { visibility: hidden; }
 .photo #tools, .over #tools { display: none; } .loading #tools { opacity: 0; }
 
 /* flip board */

@@ -6,7 +6,7 @@ import { NET, NET_DEEP, R, random } from '../match/court.js';
 import { Coach, GRAIN, RATE, slip, twin } from './coach.js';
 import { apply, trained } from './knobs.js';
 
-const RING = 64, BALLS = 8, EVENT = 23, LEAD = 18, STATE = 96, PARTS = 8, STEP = 1 / RATE / PARTS;
+const RING = 64, BALLS = 8, EVENT = 23, LEAD = 18, STATE = 96, PARTS = 8, STEP = 1 / RATE / PARTS, LIFT = 0.55;
 const SIZE = [232, 384, 256, 128, 29], NEURONS = 384 + 256 + 128 + 29;
 export const NET_BYTES = SIZE.slice(1).reduce((n, o, i) => n + 8 * o + SIZE[i] * o, 8 * SIZE[0]);
 
@@ -83,6 +83,7 @@ export class Practice {
   change(set) { this.world = set; apply(this.L, set); }
   /** Everybody to their places: [{ x, y, yaw, net }]. */
   seat(places) {
+    this.part = this.left = 0; // from the beginning of a tick, whatever was going on before
     this.pupils = places.map((s, i) => { const p = new Pupil(this.rig, i); p.spot = s; p.net = s.net ?? 0; this.enrol(p); return p; });
     this.count = places.length;
   }
@@ -154,10 +155,12 @@ export class Practice {
     if (force > 20 && !(p.last[76] > 20)) this.hear('touch', p, force);
     p.peak = force > 0 ? Math.max(p.peak ?? 0, force) : 0;
   }
-  /** Has the ball flown into the net? Asked at every step of the simulator, so that it does not depend on the pictures. */
+  /** Has the ball met the floor, or flown into the net? Asked at every step of the simulator, so that it does not depend on the pictures. */
   mesh(p) {
     const { last: a, now: b } = p, ball = p.balls[0];
-    if (!ball.live || ball.off || a[77] > 0.5 || b[77] > 0.5 || a[83] !== b[83] || b[83] !== p.seen || !caught(a.subarray(36, 39), b.subarray(36, 39))) return;
+    if (!ball.live || ball.off || a[77] > 0.5 || b[77] > 0.5 || a[83] !== b[83] || b[83] !== p.seen) return;
+    if (b[38] <= R + 0.01) ball.down ||= [b[36], b[37]]; // where it came down first
+    if (!caught(a.subarray(36, 39), b.subarray(36, 39))) return;
     for (let i = 0; i < 3; i++) { ball.p[i] = b[36 + i]; ball.v[i] = b[39 + i] * [-0.1, 0.4, 0.5][i]; ball.w[i] = b[42 + i]; }
     ball.p[0] = Math.sign(a[36]) * R; ball.off = true;
   }
@@ -168,11 +171,11 @@ export class Practice {
       if (!Number.isFinite(s[2] + s[36] + s[7])) { this.hear('fall', p); p.seen = 0; this.enrol(p); break L; } // a world so strange that the numbers gave up
       p.age++;
       if (p.shove && --p.shove === 0) this.L.push(p.i, 0, 0, 0);
-      if (p.mode === 'lift') break L;
+      if (p.mode === 'lift') { if ((p.wait += 1 / RATE / LIFT) >= 1) { p.seen = 0; this.enrol(p); } break L; }
       this.write(p, p.age + LEAD);
       // The ball: which one is in play, and what became of it.
       const n = s[83];
-      if (n > p.age * 0 && n !== p.seen) { p.seen = n; p.verdict = null; if (n) { p.balls.reverse(); Object.assign(p.balls[0], { live: true, off: false, age: 0, q: [0, 0, 0, 1] }); this.hear('throw', p, p.events[(n - 1) % BALLS]); } }
+      if (n > p.age * 0 && n !== p.seen) { p.seen = n; p.verdict = null; if (n) { p.balls.reverse(); Object.assign(p.balls[0], { live: true, off: false, down: null, age: 0, q: [0, 0, 0, 1] }); this.hear('throw', p, p.events[(n - 1) % BALLS]); } }
       if (n && s[80] && p.verdict === null && p.events[(n - 1) % BALLS]) {
         const good = !!s[88];
         p.verdict = { good, touched: !!s[78], fault: !!s[79], miss: s[89], at: [s[90], s[91]], net: s[92] };
@@ -188,9 +191,8 @@ export class Practice {
   show(p, u, dt) {
     let a = p.last, b = p.now;
     if (p.mode === 'lift') { // somebody puts it back on its feet
-      p.wait += dt / 0.55;
-      if (p.wait >= 1) { p.seen = 0; this.enrol(p); a = p.last; b = p.now; u = 0; }
-      else { p.goal ??= this.rest(p); a = p.from; b = p.goal; u = p.wait * p.wait * (3 - 2 * p.wait); }
+      const w = Math.min(1, p.wait + (this.part * STEP + this.left) / LIFT);
+      p.goal ??= this.rest(p); a = p.from; b = p.goal; u = w * w * (3 - 2 * w);
     }
     if (p.mode !== 'lift') p.goal = null;
     const o = p.pose, q = [0, 1, 2, 3].map((i) => a[3 + i]), dot = q[0] * b[3] + q[1] * b[4] + q[2] * b[5] + q[3] * b[6], g = dot < 0 ? -1 : 1;

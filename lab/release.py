@@ -20,7 +20,7 @@ from pack import pack, read  # noqa: E402
 GATE = {"pass": 0.7, "set": 0.7, "spike": 0.85, "serve": 0.9}
 
 
-def grade(what, nets, balls, threads):
+def measure(what, nets, balls, threads):
   return json.loads(subprocess.run(["node", HERE / "grade.mjs", what, nets, str(balls), str(threads)], stdout=subprocess.PIPE, check=True).stdout)
 
 
@@ -81,6 +81,7 @@ def write(path, text, mark="numbers"):
 def main():
   a = argparse.ArgumentParser()
   a.add_argument("--balls", type=int, default=3072); a.add_argument("--sweep", type=int, default=384); a.add_argument("--minutes", type=int, default=240); a.add_argument("--second", help="what second.py printed"); a.add_argument("--threads", type=int, default=8)
+  a.add_argument("--measured", type=Path, help="what the workflow exam measured with these networks: a folder with exam/, rally/ and sweep/")
   a.add_argument("checkpoints", nargs="+")
   a = a.parse_args()
   steps, blob = [], b""
@@ -90,6 +91,13 @@ def main():
   assert steps == sorted(steps) and len(steps) <= 8, steps
   nets = Path(tempfile.mkdtemp()) / "nets.bin"
   nets.write_bytes(blob)
+
+  def grade(what, *rest):
+    if not a.measured: return measure(what, *rest)
+    folder = a.measured / what
+    if not (folder / "nets.sha256").read_text().startswith(hashlib.sha256(blob).hexdigest()): sys.exit(f"{what} was measured with other networks")
+    return json.loads((folder / "result.json").read_text())
+
   exam = grade("exam", nets, a.balls, a.threads)
   last = exam[str(len(steps) - 1)]
   for skill, least in GATE.items():

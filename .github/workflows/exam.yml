@@ -4,14 +4,14 @@ on:
   workflow_dispatch:
     inputs:
       what:
-        description: exam = every stage and skill, rally = three against three, sweep = every knob
+        description: exam = every stage and skill, rally = three against three, sweep = every knob, levels = Easy, Normal and Hard of the match
         type: choice
-        options: [exam, rally, sweep]
+        options: [exam, rally, sweep, levels]
         default: exam
       amount:
-        description: Balls per skill, or minutes of rallies per stage
-        type: number
-        default: 3072
+        description: Balls per skill (exam 3072, sweep 192), minutes per stage (rally 240) or matches per pairing (levels 60); empty for these
+        type: string
+        required: false
 permissions:
   contents: read
 jobs:
@@ -20,15 +20,18 @@ jobs:
     timeout-minutes: 180
     env:
       WHAT: ${{ inputs.what }}
-      AMOUNT: ${{ inputs.amount }}
+      AMOUNT: ${{ inputs.amount || (inputs.what == 'rally' && '240') || (inputs.what == 'sweep' && '192') || (inputs.what == 'levels' && '60') || '3072' }}
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
         with:
           node-version: 24
-      - run: node lab/grade.mjs "$WHAT" lab/nets.bin "$AMOUNT" > result.json
-      - run: cat result.json
+      - shell: bash
+        run: if [ "$WHAT" = levels ]; then node tools/levels.mjs "$AMOUNT"; else node lab/grade.mjs "$WHAT" lab/nets.bin "$AMOUNT"; fi | tee log.txt | tail -1 > result.json
+      - run: sha256sum lab/nets.bin > nets.sha256; cat nets.sha256 log.txt
       - uses: actions/upload-artifact@v4
         with:
           name: ${{ inputs.what }}
-          path: result.json
+          path: |
+            result.json
+            nets.sha256
