@@ -46,13 +46,13 @@ Click a robot to push it. Slow motion brings a camera next to whoever plays the 
 | Practice, steps | Receive | Set | Spike | Serve | Touches in a rally |
 |---|--:|--:|--:|--:|--:|
 | none | 0.0 % | 0.0 % | 0.0 % | 0.0 % | 0.0 |
-| 12 M | 3.0 % | 2.9 % | 0.0 % | 0.0 % | 0.5 |
-| 28 M | 9.9 % | 9.6 % | 8.3 % | 25.7 % | 1.2 |
-| 87 M | 61.8 % | 49.6 % | 80.7 % | 93.5 % | 2.5 |
-| 244 M | 90.8 % | 87.5 % | 96.9 % | 99.7 % | 5.9 |
-| 716 M | 94.4 % | 97.1 % | 96.0 % | 98.2 % | 39.6 |
+| 12 M | 3.5 % | 2.5 % | 0.0 % | 0.0 % | 0.0 |
+| 28 M | 9.8 % | 9.4 % | 8.5 % | 23.4 % | 1.2 |
+| 87 M | 61.1 % | 49.1 % | 80.7 % | 93.0 % | 2.5 |
+| 244 M | 89.8 % | 88.3 % | 96.9 % | 99.1 % | 7.2 |
+| 716 M | 94.7 % | 97.6 % | 96.3 % | 98.3 % | 40.4 |
 
-Balls on target, 768 new ones per skill, no noise. Rallies are three against three, until the ball is lost; the longest had 147 touches.
+Balls on target, 3,072 new ones per skill, no noise. Rallies are three against three, until the ball is lost; the longest had 279 touches.
 <!-- /numbers -->
 
 A coach shows the moves and shouts who plays where; the network has learned to do it with real motors, real balance and

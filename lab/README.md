@@ -6,23 +6,23 @@ people who want to know how it is built, how good it really is, and where it bre
 <!-- numbers -->
 | Skill | On target | Balls touched | Falls | Off target on average | On target in MuJoCo |
 |---|--:|--:|--:|--:|--:|
-| Receive | 725 of 768 = 94.4 % | 768 | 0 | 0.33 m | 590 of 627 = 94.1 % |
-| Set | 746 of 768 = 97.1 % | 768 | 0 | 0.25 m | 645 of 668 = 96.6 % |
-| Spike | 737 of 768 = 96.0 % | 765 | 5 | 0.28 m | 473 of 486 = 97.3 % |
-| Serve | 754 of 768 = 98.2 % | 768 | 0 | 0.60 m | 381 of 384 = 99.2 % |
+| Receive | 2,909 of 3,072 = 94.7 % | 3,072 | 0 | 0.33 m | 590 of 627 = 94.1 % |
+| Set | 2,998 of 3,072 = 97.6 % | 3,068 | 4 | 0.25 m | 645 of 668 = 96.6 % |
+| Spike | 2,958 of 3,072 = 96.3 % | 3,058 | 21 | 0.25 m | 473 of 486 = 97.3 % |
+| Serve | 3,021 of 3,072 = 98.3 % | 3,072 | 0 | 0.60 m | 381 of 384 = 99.2 % |
 
 All stages:
 
 | Practice, steps | Receive | Set | Spike | Serve | Touches in a rally |
 |---|--:|--:|--:|--:|--:|
 | none | 0.0 % | 0.0 % | 0.0 % | 0.0 % | 0.0 |
-| 12 M | 3.0 % | 2.9 % | 0.0 % | 0.0 % | 0.5 |
-| 28 M | 9.9 % | 9.6 % | 8.3 % | 25.7 % | 1.2 |
-| 87 M | 61.8 % | 49.6 % | 80.7 % | 93.5 % | 2.5 |
-| 244 M | 90.8 % | 87.5 % | 96.9 % | 99.7 % | 5.9 |
-| 716 M | 94.4 % | 97.1 % | 96.0 % | 98.2 % | 39.6 |
+| 12 M | 3.5 % | 2.5 % | 0.0 % | 0.0 % | 0.0 |
+| 28 M | 9.8 % | 9.4 % | 8.5 % | 23.4 % | 1.2 |
+| 87 M | 61.1 % | 49.1 % | 80.7 % | 93.0 % | 2.5 |
+| 244 M | 89.8 % | 88.3 % | 96.9 % | 99.1 % | 7.2 |
+| 716 M | 94.7 % | 97.6 % | 96.3 % | 98.3 % | 40.4 |
 
-Balls on target, 768 new ones per skill, no noise. Rallies are three against three, until the ball is lost; the longest had 147 touches.
+Balls on target, 3,072 new ones per skill, no noise. Rallies are three against three, until the ball is lost; the longest had 279 touches.
 <!-- /numbers -->
 
 ## The system
@@ -99,9 +99,12 @@ decides who plays and where the ball should go, like a coach who shouts from the
 2. **After the touch.** The real ball is always a little different. The coach goes back to 0.08 s after the touch, plans
    again from there, and overwrites what the network had seen of the future.
 
-Every other training session now has such
-sudden news in it, and the last third of the practice book was recorded in real rallies (`rallies.mjs`), because
-they lead to balls that no coach would think of. The coach also learns during play how balls really leave the hands, and aims accordingly.
+The second step makes the rallies long. If the coach corrects only what the network has not looked at yet, 0.36 s ahead,
+the same network keeps the ball up for about 6 touches (45 rallies) instead of 40.
+
+Every other training session now has such sudden news in it, and the last third of the practice book was recorded in
+real rallies (`rallies.mjs`), because they lead to balls that no coach would think of. The coach also learns during play
+how balls really leave the hands, and aims accordingly.
 
 ## The control room
 
@@ -118,7 +121,22 @@ One knob at a time, everything else as in training: how far until fewer than 80 
 over the four skills.
 
 <!-- limits -->
-Being measured again, the table follows.
+| Knob | Works from | to |
+|---|--:|--:|
+| Gravity | 9.77 m/s² | 9.86 m/s² |
+| Air on the ball | 0.95 × | 1.06 × |
+| Floor grip | 0.39 | 1.20 (stop) |
+| Ball weight | 180 g (stop) | 400 g (stop) |
+| Backpack | 0.0 kg (stop) | 6.0 kg (stop) |
+| Motor strength | 65 % | 130 % (stop) |
+| Reaction delay | 0 ms (stop) | 4 ms |
+| Sensor noise | 0.0 × (stop) | 1.0 × |
+| Say of the network | 77 % | 100 % (stop) |
+| Coach's torques | 46 % | 100 % (stop) |
+| Neurons switched off | 0 % (stop) | 2 % |
+| Bits per weight | 4 | 8 (stop) |
+
+Without seeing the ball at all: receive 71 %, set 87 %, spike 97 %, serve 99 %. The coach's plan already says where the ball should be.
 <!-- /limits -->
 
 What else to know before you believe it:
