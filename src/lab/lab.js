@@ -48,7 +48,7 @@ export class Lab {
     let tall = innerWidth < innerHeight * 0.8;
     addEventListener('resize', () => { const now = innerWidth < innerHeight * 0.8; if (now !== tall && !$('lab').hidden) this.arrange(); tall = now; }); // a phone has been turned: another number of robots fits
     this.panel = new Panel($('room'), this, files, facts.sweep);
-    $('slow').onclick = () => { this.slow = this.slow === 1 ? 0.2 : 1; $('slow').setAttribute('aria-pressed', this.slow !== 1); sound.click(); };
+    $('slow').onclick = () => { this.slow = this.slow === 1 ? 0.2 : 1; $('slow').setAttribute('aria-pressed', this.slow !== 1); $('lab').classList.toggle('slow', this.slow !== 1); this.star = null; this.cut = !!this.rally; sound.click(); };
   }
   /** The control room has turned a knob. */
   change(set) {
@@ -67,9 +67,9 @@ export class Lab {
     $('lab').dataset.view = this.view;
     this.rally = null; this.hall.beat = null; this.tails.fresh = true;
     if (this.view === 'rally') { // six of the best, one ball
-      this.shown = [];
+      this.shown = []; this.star = null; this.left = 0;
       this.rally = new Rally(this.hall, this.stage, Math.floor(Math.random() * 1e6));
-      this.rally.tell = (type) => { if (type === 'over') this.hall.pupils.forEach((p) => (this.faces[p.i].goal = (p.i < 3 ? 0 : 1) === this.rally.won ? 1 : -0.6)); this.tally(); };
+      this.rally.tell = (type) => { if (type === 'touch') this.left = this.rally.now; else this.hall.pupils.forEach((p) => (this.faces[p.i].goal = (p.i < 3 ? 0 : 1) === this.rally.won ? 1 : -0.6)); this.tally(); };
       this.hall.beat = () => this.rally.tick();
       this.words(); this.tally(); this.film.aim(this.shot(), 0, Infinity);
       return;
@@ -125,6 +125,7 @@ export class Lab {
   shot() {
     const aspect = innerWidth / innerHeight, tall = aspect < 0.8, sway = Math.sin(this.clock * 0.1), high = this.skill === 'spike' || this.skill === 'serve';
     if (this.rally) {
+      if (this.slow !== 1 && this.rally.by) return this.close(tall, aspect);
       // On a phone from behind the end line, otherwise the whole court from the side, next to the panel if that is open.
       if (tall) return { eye: [-11, sway * 0.6, 5.2], at: [0.2, 0, this.panel.open ? -2.6 : 0.2], fov: clamp((360 / Math.PI) * Math.atan(3.1 / 9.4 / aspect), 40, 70) };
       const a = -1.02 + sway * 0.14, far = 8.6, c = Math.cos(a), s = Math.sin(a), aside = this.panel.open ? 1.7 : 0;
@@ -136,6 +137,18 @@ export class Lab {
     }
     const [x, y] = this.hall.pupils[0].pose.T, a = 2.45 + sway * 0.2, half = tall && this.panel.open, far = half ? 6.4 : tall ? 4.7 : 3.9;
     return { eye: [x + 0.9 + Math.cos(a) * far, y - Math.sin(a) * far, 1.5], at: [x + (high ? 1 : 0.6), y * 0.6, half ? -0.9 : tall ? 0.7 : high ? 0.82 : 0.62], fov: tall ? 60 : 47 }; // the robot stands above the row of buttons
+  }
+  /** Slow motion comes with a camera next to whoever plays the ball. It stays until the ball has left, then looks at the next one, from the side where nobody is in the way. */
+  close(tall, aspect) {
+    const { rally } = this, open = this.panel.open;
+    if (!this.star || rally.now > this.left + 0.3) this.star = rally.by;
+    const { p, side, kind } = this.star, T = p.pose.T, ball = rally.by.p.balls[0], m = side ? -1 : 1, low = kind === 'pass', flank = Math.abs(T[1]) < 0.5 ? this.flank ?? -1 : Math.sign(T[1]);
+    this.cut ||= flank !== this.flank; this.flank = flank;
+    const eye = [T[0] - 1.1 * m, flank * Math.max(flank * T[1] + 2.6, 3.2), low ? 1 : 1.15], far = Math.hypot(T[0] - eye[0], T[1] - eye[1]), look = ball.live ? 0.1 : 0;
+    const at = [T[0] + 0.3 * m, T[1], low ? 0.5 : 0.8].map((v, i) => v + clamp(ball.p[i] - v, -1.5, 1.5) * look), aside = open && !tall ? 0.62 : 0, dx = at[0] - eye[0], dy = at[1] - eye[1], d = Math.hypot(dx, dy);
+    at[0] += (dy / d) * aside; at[1] -= (dx / d) * aside;
+    if (tall) at[2] -= open ? 1.1 : 0.2;
+    return { eye, at, fov: clamp((360 / Math.PI) * Math.atan(Math.max(1.3, (open && !tall ? 1.7 : 0.85) / aspect) / far), 24, 66) };
   }
   /** One picture. Returns how much time has passed in the gym. */
   frame(real) {
@@ -158,7 +171,8 @@ export class Lab {
       actors.robot(i, p.pose, this.rally ? { team: i < 3 ? 0 : 1, number: (i % 3) + 1 } : { team: 0, number: i + 1 }, f);
     }
     for (let i = 0; i < actors.at.length; i++) { const q = hall.pupils[i >> 1]?.balls[i & 1]; actors.ball(i, q?.live ? q.p : [0, 0, -1], q?.q ?? [0, 0, 0, 1], [0, 0, 1, 0]); }
-    this.film.aim(this.shot(), real, 2.6);
+    const shot = this.shot();
+    this.film.aim(shot, real, this.cut ? Infinity : 2.6); this.cut = false;
     this.panel.tick(hall);
     this.label();
     return dt;

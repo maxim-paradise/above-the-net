@@ -142,7 +142,7 @@ export class Practice {
     const b = performance.now();
     L.move(n);
     cost.think += b - a; cost.move += performance.now() - b;
-    for (const p of this.pupils) { L.tell(p.i); if (p.mode === 'live' || p.mode === 'down') { const t = p.last; p.last = p.now; p.now = t; t.set(this.state[p.i]); this.touch(p); } }
+    for (const p of this.pupils) { L.tell(p.i); if (p.mode === 'live' || p.mode === 'down') { const t = p.last; p.last = p.now; p.now = t; t.set(this.state[p.i]); this.touch(p); this.mesh(p); } }
     if (++this.part < PARTS) return;
     this.part = 0; this.tick++; cost.ticks++;
     L.grade(n);
@@ -153,6 +153,13 @@ export class Practice {
     const force = p.now[76];
     if (force > 20 && !(p.last[76] > 20)) this.hear('touch', p, force);
     p.peak = force > 0 ? Math.max(p.peak ?? 0, force) : 0;
+  }
+  /** Has the ball flown into the net? Asked at every step of the simulator, so that it does not depend on the pictures. */
+  mesh(p) {
+    const { last: a, now: b } = p, ball = p.balls[0];
+    if (!ball.live || ball.off || a[77] > 0.5 || b[77] > 0.5 || a[83] !== b[83] || b[83] !== p.seen || !caught(a.subarray(36, 39), b.subarray(36, 39))) return;
+    for (let i = 0; i < 3; i++) { ball.p[i] = b[36 + i]; ball.v[i] = b[39 + i] * [-0.1, 0.4, 0.5][i]; ball.w[i] = b[42 + i]; }
+    ball.p[0] = Math.sign(a[36]) * R; ball.off = true;
   }
   after(p) {
     L: {
@@ -196,7 +203,6 @@ export class Practice {
     const ball = p.balls[0], held = p.now[77] > 0.5 || p.mode === 'lift' || ball.off;
     for (const k of p.balls) { if (!k.live) continue; k.age += dt; if (k === ball && !held) continue; for (let t = dt; t > 0; t -= 0.004) k.fall(Math.min(t, 0.004), this.world.gravity, this.world.air); if (k.bounced) { this.hear('bounce', p, k.bounced, k.p); k.bounced = 0; } if (k.age > 5 && k !== ball || k.age > 7) { k.live = false; k.p = [0, 0, -1]; } }
     if (ball.live && !held) for (let i = 0; i < 3; i++) { ball.p[i] = p.last[77] > 0.5 ? p.now[36 + i] : mix(p.last[36 + i], p.now[36 + i], u); ball.v[i] = p.now[39 + i]; ball.w[i] = p.now[42 + i]; if (i === 2) ball.turn(dt); }
-    if (ball.live && !held && caught(p.last.subarray(36, 39), p.now.subarray(36, 39))) { ball.off = true; ball.p[0] = Math.sign(p.last[36]) * R; ball.v[0] *= -0.1; ball.v[1] *= 0.4; ball.v[2] *= 0.5; }
   }
   rest(p) { const c = new Coach(this.rig, 1), f = new Float64Array(36); c.place(p.spot.x, p.spot.y, p.spot.yaw); c.crouch = c.crouchGoal = 1; for (let i = 0; i < 40; i++) c.advance(i / 100, 1 / 100); c.frame(f, 0); return f; }
 }

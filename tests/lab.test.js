@@ -71,3 +71,16 @@ test('three against three: the ball changes hands, and there is only one of it',
   assert.ok(['serve', 'pass', 'set', 'spike'].every((k) => a.kinds.includes(k)), a.kinds.join(' '));
   assert.deepEqual(a, b, 'the same number gives the same rallies');
 });
+test('a rally does not depend on how many pictures a second the screen shows', async () => {
+  const { Rally } = await import('../src/lab/rally.js');
+  const play = async (rate) => {
+    const hall = new Practice(rig, await engine(file('live.wasm'), file('plain.wasm'), nets)), rally = new Rally(hall, last, 222222), seen = [];
+    hall.beat = () => rally.tick(); rally.tell = (type, e) => rally.rallies === 1 && seen.push(type === 'touch' ? `${e.kind} ${e.side} ${rally.now.toFixed(2)}` : `over after ${e}`);
+    for (let i = 0; i < rate * 20; i++) hall.advance(1 / rate);
+    return seen;
+  };
+  const [slow, fast] = await Promise.all([play(50), play(240)]);
+  const n = Math.min(slow.length, fast.length) - 1; // the last touch may fall just outside the twenty seconds
+  assert.ok(n >= 4, slow.join(', '));
+  assert.deepEqual(fast.slice(0, n), slow.slice(0, n));
+});

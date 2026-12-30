@@ -3,7 +3,7 @@
 // with its real speed and spin. The coach only says who plays and where to. It plans the next touch from the planned
 // one, and once more when the ball is really on its way.
 import { Flight, shoot } from '../match/ball.js';
-import { inside, R, random, sideOf, WIDE } from '../match/court.js';
+import { inside, NET, R, random, sideOf, WIDE } from '../match/court.js';
 import { order, over, KIND, RATE, SPOT } from './coach.js';
 
 const LEAD = 4, SOON = LEAD / RATE; // pictures between a ball that leaves and the coach's second plan
@@ -107,14 +107,14 @@ export class Rally {
     this.run++; this.touches++; this.best = Math.max(this.best, this.run); this.tell('touch', this.by);
     const way = new Flight(this.now, ball, v, w), o = this.plan(step, side, way, this.now + 0.2) ?? this.plan('pass', 1 - this.by.side, way, this.now + 0.2); // a ball that went over by mistake is the others' ball
     if (this.told && this.told.p !== o?.p) this.drop(this.told);
-    if (!o) { // nobody can get it: in or out?
-      const t = way.falls(R), [x, y] = t ? way.at(t) : [0, 9];
-      return this.over(inside(x, y) && sideOf(x) !== this.by.side ? this.by.side : 1 - this.by.side);
+    if (!o) { // nobody can get it: over the net, and in or out?
+      const t = way.falls(R), [x, y] = t ? way.at(t) : [0, 9], c = way.crosses(0, this.now), high = c === null || way.at(c)[2] > NET + R * 0.6;
+      return this.over(high && inside(x, y) && sideOf(x) !== this.by.side ? this.by.side : 1 - this.by.side);
     }
     if (this.by.step === 'serve') this.deep = Math.min(1.1, Math.max(0.4, this.deep + 0.2 * (Math.abs(this.spot(side, 0).x) - 0.4 - Math.abs(o.at[0]))));
     const shift = this.order(o, this.now, true);
     this.hall.send(o.p, { kind: KIND[o.kind], start: this.now + shift, hit: o.t + shift, p0: ball, v0: v, w, at: o.at, out: o.out, to: o.to, face: o.face, net: o.net });
-    this.last = p; this.by = o; this.expect(o);
+    this.last = p; o.from = this.by.side; this.by = o; this.expect(o);
   }
   /** The point goes to the side that did not lose the ball, and with it the serve. */
   over(won = 1 - this.by.side) { this.state = 'pause'; this.wait = 2.2; this.score[won]++; this.won = won; this.tell('over', this.run); }
@@ -125,7 +125,8 @@ export class Rally {
     if (this.state === 'play') {
       const s = by.p.now, gone = this.now - by.t;
       if (this.last && by.p.now[77] < 0.5) { this.last.balls[0].live = false; this.last = null; } // one ball, not two
-      if (by.p.mode !== 'live' || by.p.balls[0].off) this.over();
+      if (by.p.balls[0].off) this.over(1 - (by.from ?? by.side)); // into the net: the mistake of whoever sent it there
+      else if (by.p.mode !== 'live') this.over();
       else if (s[78] && s[76] === 0 && gone > -0.1) this.pass();
       else if (gone > 0.25) this.over();
     } else if (this.state === 'pause' && (this.wait -= 1 / RATE) <= 0) {
