@@ -261,7 +261,7 @@ export class Coach extends Player {
         p = [...here(this.strict ? -this.goal.x / c - net : rng.range(0.85, 1.45), rng.range(-0.3, 0.3)), rng.range(1.6, 1.7)];
         const o = polar(f + (rng() < 0.5 ? 1 : -1) * rng.range(0.9, 1.9), rng.range(1, 2.8));
         from = [p[0] + o[0], p[1] + o[1], rng.range(1.0, 1.5)];
-        ({ out, to: q } = over(p, f, f + rng.range(-0.4, 0.4), net, net + rng.range(2.2, 4), relay ? rng.range(0, 0.35) : 0));
+        ({ out, to: q } = over(p, f, f + rng.range(-0.4, 0.4), net, net + rng.range(2.2, 4), relay ? rng.range(0, 0.35) : 0.04));
       }
       flight = shoot(t, from, p, T, w);
       if (!this.strict || n > 30) break;

@@ -4,6 +4,25 @@ Four volleyball skills, learned by one small network in simulation and running l
 people who want to know how it is built, how good it really is, and where it breaks.
 
 <!-- numbers -->
+| Skill | On target | Balls touched | Falls | Off target on average | On target in MuJoCo |
+|---|--:|--:|--:|--:|--:|
+| Receive | 725 of 768 = 94.4 % | 768 | 0 | 0.33 m | 590 of 627 = 94.1 % |
+| Set | 746 of 768 = 97.1 % | 768 | 0 | 0.25 m | 645 of 668 = 96.6 % |
+| Spike | 737 of 768 = 96.0 % | 765 | 5 | 0.28 m | 473 of 486 = 97.3 % |
+| Serve | 754 of 768 = 98.2 % | 768 | 0 | 0.60 m | 381 of 384 = 99.2 % |
+
+All stages:
+
+| Practice, steps | Receive | Set | Spike | Serve | Touches in a rally |
+|---|--:|--:|--:|--:|--:|
+| none | 0.0 % | 0.0 % | 0.0 % | 0.0 % | 0.0 |
+| 12 M | 3.0 % | 2.9 % | 0.0 % | 0.0 % | 0.5 |
+| 28 M | 9.9 % | 9.6 % | 8.3 % | 25.7 % | 1.2 |
+| 87 M | 61.8 % | 49.6 % | 80.7 % | 93.5 % | 2.5 |
+| 244 M | 90.8 % | 87.5 % | 96.9 % | 99.7 % | 5.9 |
+| 716 M | 94.4 % | 97.1 % | 96.0 % | 98.2 % | 39.6 |
+
+Balls on target, 768 new ones per skill, no noise. Rallies are three against three, until the ball is lost; the longest had 147 touches.
 <!-- /numbers -->
 
 ## The system
@@ -96,6 +115,7 @@ compares them. Links carry settings as text and go through the same filter.
 
 ```bash
 make -C lab book train     # sessions, then training; stop whenever you like
+make -C lab rallies train  # once rallies work a little: sessions from them, and on
 make -C lab exam second    # new balls, in this simulator and in MuJoCo
 make -C lab release NETS="run/000250.bin run/last.bin"   # the exam decides whether they get onto the page
 node lab/grade.mjs exam lab/nets.bin 3072                 # or examine what is there

@@ -42,6 +42,16 @@ hardly practised, and to those that fall over before the first serve. Click a ro
 ![Six learned robots in a rally](media/lab.jpg)
 
 <!-- numbers -->
+| Practice, steps | Receive | Set | Spike | Serve | Touches in a rally |
+|---|--:|--:|--:|--:|--:|
+| none | 0.0 % | 0.0 % | 0.0 % | 0.0 % | 0.0 |
+| 12 M | 3.0 % | 2.9 % | 0.0 % | 0.0 % | 0.5 |
+| 28 M | 9.9 % | 9.6 % | 8.3 % | 25.7 % | 1.2 |
+| 87 M | 61.8 % | 49.6 % | 80.7 % | 93.5 % | 2.5 |
+| 244 M | 90.8 % | 87.5 % | 96.9 % | 99.7 % | 5.9 |
+| 716 M | 94.4 % | 97.1 % | 96.0 % | 98.2 % | 39.6 |
+
+Balls on target, 768 new ones per skill, no noise. Rallies are three against three, until the ball is lost; the longest had 147 touches.
 <!-- /numbers -->
 
 A coach shows the moves and shouts who plays where; the network has learned to do it with real motors, real balance and

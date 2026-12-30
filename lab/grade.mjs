@@ -41,10 +41,10 @@ if (!isMainThread && workerData?.nets) {
     const w = new Worker(new URL(import.meta.url), { workerData: { nets } }), more = () => (next < jobs.length ? w.postMessage({ id: next, job: jobs[next++].job }) : (w.terminate(), ok()));
     w.on('error', no);
     w.on('message', ({ id, score }) => { if (what === 'rally') { const r = (sums[jobs[id].key] ??= { rallies: 0, touches: 0, best: 0, runs: [] }); r.rallies += score.rallies; r.touches += score.touches; r.best = Math.max(r.best, score.best); r.runs.push(...score.runs); }
-      const s = what === 'rally' ? {} : (sums[jobs[id].key] ??= { balls: 0, on: 0, touched: 0, falls: 0, miss: 0, near: 0 }); for (const k in s) s[k] += score[k]; process.stderr.write(`\r${++done} of ${jobs.length}, ${((performance.now() - begun) / 1000).toFixed(0)} s `); more(); });
+      const s = what === 'rally' ? {} : (sums[jobs[id].key] ??= { balls: 0, on: 0, touched: 0, falls: 0, miss: 0, near: 0 }); for (const k in s) s[k] += score[k]; process.stderr.isTTY && process.stderr.write(`\r${++done} of ${jobs.length}, ${((performance.now() - begun) / 1000).toFixed(0)} s `); more(); });
     more();
   })));
-  process.stderr.write('\n');
+  process.stderr.isTTY && process.stderr.write('\n');
   const out = {};
   if (what !== 'rally') for (const [key, s] of Object.entries(sums)) { const [a, b, c] = key.split(' '); if (what === 'exam') ((out[a] ??= {})[b] = [s.balls, s.on, s.falls, +(s.miss / (s.near || 1)).toFixed(3), s.touched]); else (((out[a] ??= {})[b] ??= []).push([+c, s.balls, s.on])); }
   if (what === 'rally') { for (const r of Object.values(sums)) { r.runs.sort((a, b) => a - b); r.half = r.runs[r.runs.length >> 1] ?? 0; delete r.runs; } console.log(JSON.stringify(sums)); process.exit(); }

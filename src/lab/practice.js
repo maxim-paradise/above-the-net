@@ -172,7 +172,8 @@ export class Practice {
         p.score.balls++; p.score.on += good ? 1 : 0; p.score.streak = good ? p.score.streak + 1 : 0;
         this.hear('verdict', p, p.verdict);
       }
-      if (p.mode === 'live' && (s[2] < 0.42 || up < 0.35)) { p.mode = 'down'; p.wait = 1.3; if (n && p.verdict === null) { p.verdict = { good: false, touched: !!s[78], miss: -1 }; p.score.balls++; p.score.streak = 0; this.hear('verdict', p, p.verdict); } this.hear('fall', p); }
+      // Fallen: on its side, or far below the coach. A deep crouch for a low ball is neither.
+      if (p.mode === 'live' && (up < 0.35 || s[2] < this.pages[(p.i * RING + (p.age % RING)) * 36 + 2] / GRAIN[2] - 0.25)) { p.mode = 'down'; p.wait = 1.3; if (n && p.verdict === null) { p.verdict = { good: false, touched: !!s[78], miss: -1 }; p.score.balls++; p.score.streak = 0; this.hear('verdict', p, p.verdict); } this.hear('fall', p); }
       if (p.mode === 'down' && (p.wait -= 1 / RATE) <= 0) { p.mode = 'lift'; p.wait = 0; p.from = Float32Array.from(p.now); }
     }
   }
